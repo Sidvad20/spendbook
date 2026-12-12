@@ -92,5 +92,16 @@ const pg1=[it('Date',40,700),it('Narration',100,700),it('Debit',330,700),it('Cre
  it('Statement Summary',40,600)];
 const pg2=[it('05/01/27',40,700),it('LATE FEE FROM THIS DATE',100,700),it('500.00',345,700,30)];
 eq(SB.pdfTable([SB.groupLines(pg1),SB.groupLines(pg2)]).rows.filter(r=>SB.parseDate(r[0])).length,2,'nothing read after the summary');
+// One-word payees that match part of your name are offered, not assumed
+eq(SB.ownHints([{desc:'UPI/P2A/1/KUMAR/x',dir:'out',merchant:'Kumar'},{desc:'UPI/P2A/2/KUMAR/x',dir:'in',merchant:'Kumar'},{desc:'UPI/P2M/3/KUMAR/x',dir:'out',merchant:'Kumar'},{desc:'POS KUMAR',dir:'out',merchant:'Kumar'},{desc:'UPI/P2A/4/RAVI/x',dir:'out',merchant:'Ravi'}],own),[{word:'kumar',n:2}],'own hints');
+eq(SB.categorise({desc:'UPI/P2A/1/KUMAR/x',dir:'out',merchant:'Kumar'},[],{names:own.names.concat('kumar'),accts:[]}).by,'own','a confirmed one-word name');
+// Sync keeps the latest edit of each item, and removals of your names
+{const acc={id:'a1',name:'Bank'},t=(id,cat,u)=>({id,acc:'a1',date:'2026-12-01',amt:100,dir:'out',desc:'X',cat,u});
+ const A={accounts:[acc],txns:[t('t1','Rent',1000),t('t2','',1)],rules:[{id:'r1',match:'x',cat:'Rent',u:5}],own:{names:['me x'],accts:[]},ownLog:{'n:me x':{on:false,u:900}},changedAt:1000};
+ const B={accounts:[acc],txns:[t('t1','',1),t('t2','Food & dining',1500),t('t3','',1500)],rules:[{id:'r2',match:'x',cat:'Food & dining',u:7},{id:'r3',match:'y',cat:'Rent',u:1}],own:{names:['me x','other'],accts:[]},changedAt:2000};
+ const m=SB.mergeData(A,B),c=id=>m.txns.find(x=>x.id===id).cat;
+ eq([c('t1'),c('t2'),m.txns.length,m.rules.map(r=>r.id),m.own.names],['Rent','Food & dining',3,['r2','r3'],['other']],'merge by item time');
+ eq(SB.mergeData(B,A).txns.find(x=>x.id==='t1').cat,'Rent','merge either way');
+ const C={...B,own:{names:['me x'],accts:[]},ownLog:{'n:me x':{on:true,u:950}}};eq(SB.mergeData(A,C).own.names,['me x'],'re-added name wins');}
 console.log(fail?fail+' failed':'all unit tests pass');
 process.exitCode=fail?1:0;

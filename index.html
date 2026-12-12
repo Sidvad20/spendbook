@@ -146,11 +146,18 @@ const daysSince=ms=>Math.floor((Date.now()-ms)/864e5);
 const SPEND_CATS=SB.CATS.filter(c=>!SB.NOT_SPEND.has(c));
 
 /* ---------- data ---------- */
-const blank=()=>({v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]},budgets:{},hiddenRec:[],backup:null,changedAt:0,gone:[]});
+const blank=()=>({v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]},ownLog:{},budgets:{},hiddenRec:[],backup:null,changedAt:0,gone:[]});
 let S=blank();
-function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign(blank(),p)}catch(e){}}
+function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign(blank(),p)}catch(e){}remember()}
+/* Every item carries u, the time it last changed, so sync keeps the latest edit of each one. Rather than stamp it
+   wherever something is edited, save() compares each item with how it looked at the last save. */
+const LISTS=['txns','rules','accounts','imports'];
+let seen=new Map();
+const fp=x=>{const c=Object.assign({},x);delete c.u;return JSON.stringify(c)};
+function remember(){seen=new Map();for(const k of LISTS)for(const x of S[k]||[])if(x&&x.id)seen.set(k+'|'+x.id,fp(x))}
+function stampChanged(now){for(const k of LISTS)for(const x of S[k]||[]){if(!x||!x.id)continue;const key=k+'|'+x.id,f=fp(x);if(seen.get(key)!==f){x.u=now;seen.set(key,f)}}}
 function save(){
-  S.changedAt=Date.now();
+  S.changedAt=Date.now();stampChanged(S.changedAt);
   try{const j=JSON.stringify(S);localStorage.setItem(KEY,j);scheduleSync();return true}
   catch(e){toast('Could not save on this phone. Make a backup from More.');return false}
 }
@@ -166,8 +173,9 @@ function recategorise(){
 // Adds names and account endings to yours. Returns how many were new.
 function addOwn(o){
   let n=0;
-  (o.names||[]).forEach(v=>{if(v&&!S.own.names.includes(v)){S.own.names.push(v);n++}});
-  (o.accts||[]).forEach(v=>{if(v&&!S.own.accts.includes(v)){S.own.accts.push(v);n++}});
+  const now=Date.now();S.ownLog=S.ownLog||{};
+  (o.names||[]).forEach(v=>{if(v&&!S.own.names.includes(v)){S.own.names.push(v);S.ownLog['n:'+v]={on:true,u:now};n++}});
+  (o.accts||[]).forEach(v=>{if(v&&!S.own.accts.includes(v)){S.own.accts.push(v);S.ownLog['a:'+v]={on:true,u:now};n++}});
   return n;
 }
 const ownLabel=o=>[].concat((o.names||[]).map(n=>n.replace(/\b[a-z]/g,c=>c.toUpperCase())),(o.accts||[]).map(a=>'account ending '+a)).join(' · ');
@@ -336,6 +344,7 @@ function viewMore(){
   const ownRow=(kind,v,label)=>'<div class="line"><span>'+esc(label)+'</span><button class="btn sm ghost danger" type="button" data-act="del-own" data-kind="'+kind+'" data-v="'+esc(v)+'">Remove</button></div>';
   h+=S.own.names.map(n=>ownRow('names',n,ownLabel({names:[n]}))).join('')+S.own.accts.map(a=>ownRow('accts',a,ownLabel({accts:[a]}))).join('');
   if(!S.own.names.length&&!S.own.accts.length)h+='<p class="sub">Nothing yet.</p>';
+  SB.ownHints(S.txns,S.own).slice(0,2).forEach(x=>{h+='<div class="line"><span>Also you? <b>'+esc(ownLabel({names:[x.word]}))+'</b><br><span class="sub">'+x.n+' transfer'+(x.n===1?'':'s')+' show only this part of your name</span></span><button class="btn sm" type="button" data-act="own-hint" data-v="'+esc(x.word)+'">That’s me</button></div>'});
   h+='<div class="row2" style="margin-top:8px"><input id="own-v" aria-label="Your name or account number" placeholder="Name or account number" autocomplete="off"><button class="btn" type="button" data-act="add-own">Add</button></div></div>';
   if(S.imports.length){
     h+='<div class="card"><h2 class="t">Imports</h2>'+S.imports.slice().reverse().slice(0,20).map(i=>'<div class="line"><span>'+esc(i.file)+'<span class="sub">'+esc((acct(i.acc)||{}).name||'Deleted account')+' · '+i.n+' added'+(i.from?' · '+fmtDate(i.from)+' to '+fmtDate(i.to):'')+'</span></span><button class="btn sm ghost" type="button" data-act="undo-imp" data-id="'+esc(i.id)+'">Undo</button></div>').join('')+'</div>';
@@ -364,7 +373,7 @@ function exportCsv(){
 }
 
 /* ---------- backup and restore ---------- */
-const backupObj=()=>({app:'spendbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,txns:S.txns,rules:S.rules,maps:S.maps,imports:S.imports,own:S.own,budgets:S.budgets,hiddenRec:S.hiddenRec});
+const backupObj=()=>({app:'spendbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,txns:S.txns,rules:S.rules,maps:S.maps,imports:S.imports,own:S.own,ownLog:S.ownLog||{},budgets:S.budgets,hiddenRec:S.hiddenRec});
 function openBackup(){
   openSheet(sheetHead('Back up')+
     '<p class="sub">Choose a passphrase. The backup is locked with it, so it is safe in Google Drive or iCloud. Without the passphrase nobody can read it, including you, so keep it somewhere safe.</p>'+
@@ -420,7 +429,7 @@ function applyRestore(j){
   if(!j||j.app!=='spendbook'||!Array.isArray(j.txns)||!Array.isArray(j.accounts))return toast('That file is not a Spendbook backup.');
   if(!j.txns.every(t=>t&&t.id&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&typeof t.amt==='number'&&(t.dir==='in'||t.dir==='out')))return toast('That backup has damaged entries, so nothing was changed.');
   S=Object.assign(blank(),{accounts:j.accounts,txns:j.txns,rules:j.rules||[],maps:j.maps||{},imports:j.imports||[],own:j.own&&Array.isArray(j.own.names)&&Array.isArray(j.own.accts)?j.own:{names:[],accts:[]},
-    budgets:j.budgets&&typeof j.budgets==='object'?j.budgets:{},hiddenRec:Array.isArray(j.hiddenRec)?j.hiddenRec:[]});
+    budgets:j.budgets&&typeof j.budgets==='object'?j.budgets:{},hiddenRec:Array.isArray(j.hiddenRec)?j.hiddenRec:[],ownLog:j.ownLog&&typeof j.ownLog==='object'?j.ownLog:{}});
   save();S.backup={at:S.changedAt,n:S.txns.length,enc:false,restored:true};save();S.backup.at=S.changedAt;save();
   month=null;render();toast('Backup restored: '+S.txns.length+' transactions');
 }
@@ -478,7 +487,7 @@ async function syncNow(interactive){
       merged=SB.mergeData(S,data);
       merged=Object.assign(blank(),merged,{backup:S.backup});
     }
-    S=merged;S.changedAt=S.changedAt||Date.now();
+    S=merged;S.changedAt=S.changedAt||Date.now();remember();
     localStorage.setItem(KEY,JSON.stringify(S));
     await driveWrite(f&&f.id,JSON.stringify(await SB.encryptBackup(syncObj(),Y.pass)));
     Y.on=true;Y.at=Date.now();Y.err='';saveSync();
@@ -544,7 +553,7 @@ function accountFromPick(){
 async function startRead(file){
   const a=accountFromPick();
   if(!a){drawImport('Name the new account first, then choose the file.');return}
-  IM.account=a;IM.file=file.name;IM.found=SB.findOwner([],file.name);IM.useOwn=true;IM.step='busy';drawImport('Reading '+file.name+'…');
+  IM.account=a;IM.file=file.name;IM.found=SB.findOwner([],file.name);IM.useOwn=true;IM.hintOn={};IM.step='busy';drawImport('Reading '+file.name+'…');
   try{
     const buf=await file.arrayBuffer();IM.buf=buf;
     const name=file.name.toLowerCase(),head=new Uint8Array(buf.slice(0,5));
@@ -612,7 +621,9 @@ function tableSource(rows,hiGiven){
   IM.step='review';build();drawImport();
 }
 // Yours, plus what this statement says about you unless you untick it.
-function ownNow(){const f=IM.found||{};return IM.useOwn?{names:S.own.names.concat(f.names||[]),accts:S.own.accts.concat(f.accts||[])}:S.own}
+function ownBase(){const f=IM.found||{};return IM.useOwn?{names:S.own.names.concat(f.names||[]),accts:S.own.accts.concat(f.accts||[])}:S.own}
+// Plus any one-word payees you have ticked as you on this screen.
+function ownNow(){const o=ownBase(),w=Object.keys(IM.hintOn||{}).filter(k=>IM.hintOn[k]);return {names:o.names.concat(w),accts:o.accts}}
 const foundNew=()=>{const f=IM.found||{};return {names:(f.names||[]).filter(n=>!S.own.names.includes(n)),accts:(f.accts||[]).filter(a=>!S.own.accts.includes(a))}};
 // Reads the rows with the current column choices, then checks balances, names payees, sorts and finds repeats.
 function build(){
@@ -620,7 +631,12 @@ function build(){
   if(IM.src.type==='table'){const r=SB.rowsToTxns(IM.src.rows,IM.map,IM.mode);txns=r.txns;skipped=r.skipped}
   else txns=SB.pdfLooseLines(IM.src.pages,IM.src.mode);
   IM.bal=SB.checkBalance(txns);
-  for(const t of txns){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key;const c=SB.categorise(t,S.rules,ownNow());t.cat=c.cat;t.by=c.by}
+  for(const t of txns){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key}
+  // One-word payees that match part of your name: ticked to start with when there are a few of them.
+  IM.hintOn=IM.hintOn||{};IM.hints=SB.ownHints(txns,ownBase()).slice(0,3);
+  IM.hints.forEach(x=>{if(!(x.word in IM.hintOn))IM.hintOn[x.word]=x.n>=3});
+  const own=ownNow();
+  for(const t of txns){const c=SB.categorise(t,S.rules,own);t.cat=c.cat;t.by=c.by}
   IM.dups=SB.markDuplicates(IM.account.id,txns,S.txns);
   IM.txns=txns;IM.skipped=skipped;
 }
@@ -632,8 +648,8 @@ function drawReview(){
   const lines=[];
   lines.push('<b>'+T.length+'</b> transaction'+(T.length===1?'':'s')+' found'+(T.length?' · '+fmtDate(T.reduce((m,t)=>t.date<m?t.date:m,T[0].date))+' to '+fmtDate(T.reduce((m,t)=>t.date>m?t.date:m,T[0].date)):''));
   if(IM.bal.has)lines.push(IM.bal.bad?'<span class="warn">⚠ '+IM.bal.bad+' row'+(IM.bal.bad===1?' does':'s do')+' not match the running balance. Check the marked rows or the column choices.</span>':'<span class="ok">✓ Every row matches the running balance.</span>');
-  if(IM.bal.guessed)lines.push('<span class="warn">⚠ '+IM.bal.guessed+' row'+(IM.bal.guessed===1?' does':'s do')+' not say whether money went in or out, so '+(IM.bal.guessed===1?'it is':'they are')+' counted as money out.'+(IM.src.type==='table'?' Check how the amount column works below.':' Change any that were money in after importing.')+'</span>');
   else lines.push('<span class="sub">No balance column, so the rows cannot be checked against it.</span>');
+  if(IM.bal.guessed)lines.push('<span class="warn">⚠ '+IM.bal.guessed+' row'+(IM.bal.guessed===1?' does':'s do')+' not say whether money went in or out, so '+(IM.bal.guessed===1?'it is':'they are')+' counted as money out.'+(IM.src.type==='table'?' Check how the amount column works below.':' Change any that were money in after importing.')+'</span>');
   if(IM.dups)lines.push(IM.dups+' already imported, skipped.');
   if(IM.skipped)lines.push(IM.skipped+' dated row'+(IM.skipped===1?'':'s')+' without an amount ignored.');
   const unc=fresh.filter(t=>!t.cat).length;if(unc)lines.push(unc+' without a category. Pick one below or later.');
@@ -650,6 +666,7 @@ function drawReview(){
   const fn=foundNew();
   if(fn.names.length||fn.accts.length){const n=T.filter(t=>t.by==='own').length;
     h+='<label class="check"><input type="checkbox" id="im-own"'+(IM.useOwn?' checked':'')+'> This is me: '+esc(ownLabel(fn))+'. Money moved to or from me counts as Transfers'+(IM.useOwn&&n?' ('+n+' here)':'')+'.</label>'}
+  (IM.hints||[]).forEach((x,i)=>{h+='<label class="check"><input type="checkbox" data-hint="'+i+'"'+(IM.hintOn[x.word]?' checked':'')+'> Payments to <b>'+esc(ownLabel({names:[x.word]}))+'</b> ('+x.n+') are me. Your bank shows only this part of your name.</label>'});
   if(fresh.length)h+='<label class="check"><input type="checkbox" id="im-remember"'+(IM.remember?' checked':'')+'> Remember categories I change as rules</label>';
   h+='<div>'+T.map((t,i)=>'<div class="rv'+(t.dup?' dup':'')+'"><span><b>'+esc(t.merchant)+'</b>'+(t.chk==='bad'?' <span class="warn" title="Does not match the running balance">⚠</span>':'')+'<br><small>'+fmtDate(t.date)+' · '+esc(t.desc)+(t.dup?' · already imported':'')+'</small></span><b class="num'+(t.dir==='in'?' in':'')+'">'+signed(t)+'</b>'+
     (t.dup?'':'<select data-row="'+i+'" aria-label="Category">'+catOptions(t.cat,true)+'</select>')+'</div>').join('')+'</div>';
@@ -657,7 +674,10 @@ function drawReview(){
   openSheet(h);
   document.querySelectorAll('#layer select[data-role]').forEach(s=>s.addEventListener('change',e=>{IM.map[e.target.dataset.role]=+e.target.value;build();drawReview()}));
   const md=$('#im-mode');if(md)md.addEventListener('change',e=>{IM.mode=e.target.value;build();drawReview()});
-  const io=$('#im-own');if(io)io.addEventListener('change',e=>{IM.useOwn=e.target.checked;const keep=IM.txns.filter(t=>t.changed);build();keep.forEach(k=>{const t=IM.txns.find(x=>x.date===k.date&&x.amt===k.amt&&x.desc===k.desc);if(t){t.cat=k.cat;t.by='user';t.changed=true}});drawReview()});
+  // Rebuild after a change to who you are, keeping the categories you picked by hand.
+  const rebuild=()=>{const keep=IM.txns.filter(t=>t.changed);build();keep.forEach(k=>{const t=IM.txns.find(x=>x.date===k.date&&x.amt===k.amt&&x.desc===k.desc);if(t){t.cat=k.cat;t.by='user';t.changed=true}});drawReview()};
+  const io=$('#im-own');if(io)io.addEventListener('change',e=>{IM.useOwn=e.target.checked;rebuild()});
+  document.querySelectorAll('#layer input[data-hint]').forEach(c=>c.addEventListener('change',e=>{const x=IM.hints[+e.target.dataset.hint];if(x){IM.hintOn[x.word]=e.target.checked;rebuild()}}));
   const rm=$('#im-remember');if(rm)rm.addEventListener('change',e=>{IM.remember=e.target.checked});
   document.querySelectorAll('#layer select[data-row]').forEach(s=>s.addEventListener('change',e=>{
     const t=IM.txns[+e.target.dataset.row];t.cat=e.target.value;t.by='user';t.changed=true;
@@ -676,7 +696,7 @@ function doImport(){
   if(IM.src.type==='table')S.maps[IM.src.sig]={map:IM.map,mode:IM.mode};
   let rules=0;
   if(IM.remember)fresh.filter(t=>t.changed&&t.cat&&t.mkey).forEach(t=>{if(!S.rules.some(r=>r.match===t.mkey&&r.cat===t.cat)){S.rules=S.rules.filter(r=>r.match!==t.mkey);S.rules.unshift({id:uid(),match:t.mkey,cat:t.cat});rules++}});
-  const owned=IM.useOwn?addOwn(foundNew()):0;
+  const owned=(IM.useOwn?addOwn(foundNew()):0)+addOwn({names:Object.keys(IM.hintOn||{}).filter(k=>IM.hintOn[k])});
   if(rules||owned)recategorise();
   if(!save()){return}
   month=imp.to.slice(0,7);tab='overview';closeSheet();render();
@@ -717,7 +737,8 @@ document.addEventListener('click',e=>{
       const o=d.length>=4&&!/[a-z]{2}/i.test(v)?{accts:[d.slice(-4)]}:{names:[v.toLowerCase().replace(/[^a-z .']/g,' ').replace(/\./g,' ').replace(/\s+/g,' ').trim()].filter(x=>x.length>=3)};
       if(!addOwn(o)){toast(v?'Already there, or not a name or number.':'Type your name or account number.');break}
       const n=recategorise();save();render();toast('Added'+(n?' · '+n+' updated':''));break}
-    case 'del-own':{const k=b.dataset.kind,v=b.dataset.v;S.own[k]=S.own[k].filter(x=>x!==v);const n=recategorise();save();render();toast('Removed'+(n?' · '+n+' updated':''));break}
+    case 'own-hint':{if(!addOwn({names:[b.dataset.v]}))break;const n=recategorise();save();render();toast('Added'+(n?' · '+n+' now Transfers':''));break}
+    case 'del-own':{const k=b.dataset.kind,v=b.dataset.v;S.own[k]=S.own[k].filter(x=>x!==v);S.ownLog=S.ownLog||{};S.ownLog[(k==='names'?'n:':'a:')+v]={on:false,u:Date.now()};const n=recategorise();save();render();toast('Removed'+(n?' · '+n+' updated':''));break}
     case 'add-budget':{const k=$('#b-cat').value;if(!k)break;const T=SB.suggestBudgets(S.txns,addMonth(latestYm(),1));S.budgets[k]=k==='*'?Math.ceil(Object.values(T).reduce((s,v)=>s+v,0)/1000)*1000||20000:T[k]||1000;save();render();
       const inp=document.querySelector('input[data-budget="'+CSS.escape(k)+'"]');if(inp){inp.focus();inp.select()}break}
     case 'del-budget':delete S.budgets[b.dataset.cat];save();render();break;

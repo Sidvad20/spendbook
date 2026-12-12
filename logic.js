@@ -442,6 +442,20 @@ function isOwn(t, own) {
   // Two of your names, or your whole name: a payee shown only as "Kumar" or "Asha" is often someone else.
   return (own.names || []).some(n => { const nw = n.split(' '); return m.every(w => nw.includes(w)) && (m.length >= 2 || nw.length === 1); });
 }
+// Payees shown by one word of your name (banks often cut a name to one word). They are not counted as you
+// until you say so, because "Kumar" alone is often someone else. Returns [{word, n}], most frequent first.
+function ownHints(txns, own) {
+  const names = (own && own.names) || [], have = new Set(names), cnt = {};
+  for (const t of txns || []) {
+    const d = String(t.desc || '');
+    if (t.dir !== 'out' && t.dir !== 'in') continue;
+    if (!/upi|imps|neft|rtgs|\bift\b|\btrf\b|transfer/i.test(d) || /p2m/i.test(d)) continue;
+    const m = String(t.merchant || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 1);
+    if (m.length !== 1 || m[0].length < 4 || have.has(m[0])) continue;
+    if (names.some(n => { const nw = n.split(' '); return nw.length > 1 && nw.includes(m[0]); })) cnt[m[0]] = (cnt[m[0]] || 0) + 1;
+  }
+  return Object.keys(cnt).map(w => ({ word: w, n: cnt[w] })).sort((a, b) => b.n - a.n);
+}
 // A rule matches whole words, so a rule for "rd" does not catch "CARD" or "ORDER".
 const ruleRx = {};
 function ruleMatches(r, s) {
@@ -664,7 +678,9 @@ async function decryptBackup(file, pass) {
 
 /* ---------- merging two copies (sync) ---------- */
 /* Lists are joined by id. Anything deleted on either side stays deleted (gone holds the ids).
-   Where both copies hold the same item, or a single setting, the copy changed most recently wins. */
+   Where both copies hold the same item, the one edited last wins (its u time), so an edit made on one phone
+   survives a later, unrelated change on the other. Items with no u fall back to the copy changed most recently,
+   and so do single settings. Your names and accounts keep a log of adds and removals, so a removal sticks. */
 function mergeData(a, b) {
   const newer = (b.changedAt || 0) > (a.changedAt || 0) ? b : a, older = newer === a ? b : a;
   const gone = Array.from(new Set([].concat(a.gone || [], b.gone || [])));
@@ -672,19 +688,31 @@ function mergeData(a, b) {
   const join = key => {
     const m = new Map();
     for (const x of older[key] || []) if (x && x.id && !goneSet.has(x.id)) m.set(x.id, x);
-    for (const x of newer[key] || []) if (x && x.id && !goneSet.has(x.id)) m.set(x.id, x);
+    for (const x of newer[key] || []) if (x && x.id && !goneSet.has(x.id)) { const o = m.get(x.id); m.set(x.id, o && (o.u || 0) > (x.u || 0) ? o : x); }
     return Array.from(m.values());
   };
   const uniq = arr => Array.from(new Set(arr));
   const accounts = join('accounts'), accIds = new Set(accounts.map(x => x.id));
   const txns = join('txns').filter(t => accIds.has(t.acc));
   // a rule for the same words keeps only the newest copy's version
-  const rules = []; for (const r of [].concat(newer.rules || [], older.rules || [])) if (r && r.id && !goneSet.has(r.id) && !rules.some(x => x.match === r.match)) rules.push(r);
+  const best = new Map(), order = [];
+  for (const r of [].concat(newer.rules || [], older.rules || [])) {
+    if (!r || !r.id || goneSet.has(r.id)) continue;
+    const o = best.get(r.match);
+    if (!o) { best.set(r.match, r); order.push(r.match); } else if ((r.u || 0) > (o.u || 0)) best.set(r.match, r);
+  }
+  // the newest rule is checked first
+  const rules = order.map(k => best.get(k)).map((r, i) => [r, i]).sort((x, y) => (y[0].u || 0) - (x[0].u || 0) || x[1] - y[1]).map(x => x[0]);
+  const ownLog = Object.assign({}, older.ownLog || {});
+  for (const [k, v] of Object.entries(newer.ownLog || {})) if (!ownLog[k] || (v.u || 0) >= (ownLog[k].u || 0)) ownLog[k] = v;
+  const keep = pre => v => !(ownLog[pre + v] && ownLog[pre + v].on === false);
   return {
     v: 1, accounts, txns, rules,
     imports: join('imports'),
     maps: Object.assign({}, older.maps || {}, newer.maps || {}),
-    own: { names: uniq([].concat((newer.own || {}).names || [], (older.own || {}).names || [])), accts: uniq([].concat((newer.own || {}).accts || [], (older.own || {}).accts || [])) },
+    own: { names: uniq([].concat((newer.own || {}).names || [], (older.own || {}).names || [])).filter(keep('n:')),
+      accts: uniq([].concat((newer.own || {}).accts || [], (older.own || {}).accts || [])).filter(keep('a:')) },
+    ownLog,
     budgets: Object.assign({}, newer.budgets || older.budgets || {}),
     hiddenRec: uniq([].concat(newer.hiddenRec || [], older.hiddenRec || [])),
     gone: gone.slice(-5000),
@@ -711,7 +739,7 @@ function parseCSV(textIn) {
 }
 
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
-  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, personName, ruleMatches, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2,
+  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, ownHints, personName, ruleMatches, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2,
   budgetStatus, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);
