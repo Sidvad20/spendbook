@@ -66,6 +66,31 @@ eq(SB.findOwner(['Name: Asha Kumar','Account Number: 123456789'],'').accts,['678
 eq(SB.findOwner(['ACME BANK LTD','Customer Name : Asha Kumar','A/c No. XXXX4321'],'').names,['asha kumar'],'labelled owner name');
 const ow=(desc,merchant)=>SB.categorise({desc,dir:'out',merchant},[],own);
 eq([ow('POS 512345XXXXXX5678 FUEL','Fuel').by,ow('UPI/P2A/1/ABCD/x 123456XX5678','Abcd').by],['auto',''],'card numbers are not your account');
-eq([ow('UPI/P2A/123/ASHA/HDFC/x','Asha').by,ow('UPI/P2A/123/XXX345678 /Top-up/ACME','A/C 5678').by,ow('UPI/P2M/123/ASHA STORES/x','Asha Stores').by,ow('POS ASHA RAO','Asha Rao').by,
+eq([ow('UPI/P2A/123/ASHA KUMAR/HDFC/x','Asha Kumar').by,ow('UPI/P2A/123/XXX345678 /Top-up/ACME','A/C 5678').by,ow('UPI/P2M/123/ASHA STORES/x','Asha Stores').by,ow('POS ASHA RAO','Asha Rao').by,
  SB.categorise({desc:'UPI/P2A/1/ASHA/x',dir:'out',merchant:'Asha'},[{match:'asha',cat:'Rent'}],own).cat],['own','own','','','Rent'],'own transfers');
+// A payee who shares only one of your names is someone else
+eq([ow('UPI/P2A/1/KUMAR/x','Kumar').by,ow('UPI/P2A/1/ASHA/x','Asha').by],['',''],'one shared name is not you');
+// Loose PDF lines with a one-word date keep the whole description; a foreign amount is not the rupee amount
+const lo=SB.pdfLooseLines([SB.groupLines([it('05/11/2026',40,700),it('AMAZON PAY INDIA',120,700),it('1,299.00',400,700,40),
+ it('06/11/2026',40,680),it('UBER TRIP USD 12.50',120,680),it('1,050.00',400,680,40)])],'card');
+eq(lo.map(t=>[t.desc,t.amt,t.bal]),[['AMAZON PAY INDIA',1299,null],['UBER TRIP USD 12.50',1050,null]],'loose numeric dates and foreign amounts');
+// Rules match whole words
+eq([SB.categorise({desc:'POS AMAZON ORDER CARD',dir:'out',merchant:'Amazon'},[{match:'rd',cat:'Investments'}]).cat,
+ SB.categorise({desc:'RD 1234567890',dir:'out',merchant:'Recurring deposit'},[{match:'rd',cat:'Rent'}]).cat,
+ SB.categorise({desc:'UPI-SWIGGY-SWIGGY@YBL',dir:'out',merchant:'Swiggy'},[{match:'swiggy@ybl',cat:'Rent'}]).cat],['Shopping','Rent','Rent'],'whole-word rules');
+// One amount column and no balance: a signed column means plain amounts are money in; otherwise the guess is reported
+const one={date:0,desc:1,amount:2,debit:-1,credit:-1,drcr:-1,balance:-1,ref:-1};
+const sg=SB.rowsToTxns([['01/12/2026','SALARY','50000'],['02/12/2026','SWIGGY','-300']],one,'auto').txns,sgc=SB.checkBalance(sg);
+eq([sg.map(t=>t.dir),sgc.guessed,'neg' in sg[0]],[['in','out'],0,false],'signed column without balance');
+const ug=SB.rowsToTxns([['01/12/2026','SALARY','50000'],['02/12/2026','SWIGGY','300']],one,'auto').txns;
+eq([SB.checkBalance(ug).guessed,ug.map(t=>t.dir)],[2,['out','out']],'unsigned column without balance is flagged');
+eq([cat('UPI AUTOPAY NETFLIX'),cat('HDFC CC AUTOPAY'),cat('METRO CASH AND CARRY'),cat('HYDERABAD METRO RAIL')],['Entertainment','Transfers','Groceries','Transport'],'autopay and metro');
+// Pages after the statement summary are not read, until a new table starts
+const pg1=[it('Date',40,700),it('Narration',100,700),it('Debit',330,700),it('Credit',410,700),it('Balance',490,700),
+ it('01/12/26',40,680),it('TEA',100,680),it('10.00',345,680,30),it('90.00',495,680,30),
+ it('02/12/26',40,668),it('COFFEE',100,668),it('20.00',345,668,30),it('70.00',495,668,30),
+ it('Statement Summary',40,600)];
+const pg2=[it('05/01/27',40,700),it('LATE FEE FROM THIS DATE',100,700),it('500.00',345,700,30)];
+eq(SB.pdfTable([SB.groupLines(pg1),SB.groupLines(pg2)]).rows.filter(r=>SB.parseDate(r[0])).length,2,'nothing read after the summary');
 console.log(fail?fail+' failed':'all unit tests pass');
+process.exitCode=fail?1:0;
