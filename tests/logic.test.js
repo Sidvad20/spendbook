@@ -1,0 +1,49 @@
+const SB=require('../logic.js');let fail=0;
+const eq=(a,b,m)=>{const A=JSON.stringify(a),B=JSON.stringify(b);if(A!==B){fail++;console.log('FAIL',m,'\n  got',A,'\n  want',B)}};
+eq(['05/01/2026','5-1-26','05 Jan 2026','05-JAN-26','5Jan2026','2026-01-05','Jan 5, 2026','05.01.2026 10:22'].map(SB.parseDate),Array(8).fill('2026-01-05'),'dates');
+eq([SB.parseDate('31/02/2026'),SB.parseDate('Opening'),SB.parseDate(46027)],[null,null,'2026-01-05'],'bad dates + serial');
+eq(['1,23,456.78','₹ 500','250.00 Cr','250.00Dr','(120.00)','-75','12.5-','INR 1,000.00','abc',''].map(SB.parseAmount),
+ [{n:123456.78,suffix:'',minus:false},{n:500,suffix:'',minus:false},{n:250,suffix:'cr',minus:false},{n:250,suffix:'dr',minus:false},{n:120,suffix:'',minus:true},{n:75,suffix:'',minus:true},{n:12.5,suffix:'',minus:true},{n:1000,suffix:'',minus:false},null,null],'amounts');
+const h=['Date','Narration','Chq./Ref.No.','Value Dt','Withdrawal Amt.','Deposit Amt.','Closing Balance'];
+eq(SB.mapHeader(h),{date:0,desc:1,debit:4,credit:5,amount:-1,drcr:-1,balance:6,ref:2},'hdfc header');
+eq(SB.mapHeader(['Txn Date','Value Date','Description','Ref No./Cheque No.','Debit','Credit','Balance']),{date:0,desc:2,debit:4,credit:5,amount:-1,drcr:-1,balance:6,ref:3},'sbi header');
+eq(SB.mapHeader(['Date','Transaction Details','Amount (in Rs.)']),{date:0,desc:1,debit:-1,credit:-1,amount:2,drcr:-1,balance:-1,ref:-1},'card header');
+eq(SB.mapHeader(['Tran Date','Particulars','Amount(INR)','DR|CR','Balance(INR)']).drcr,-1,'drcr pipe unknown ok');
+const rows=[['Account: 1234'],[],h,
+ ['01/12/26','UPI-SWIGGY-SWIGGY@YBL-YESB0000001-412345678901-PAYMENT','0000412345678901','01/12/26','350.00','','9,650.00'],
+ ['02/12/26','NEFT CR-ACME INFOTECH-SALARY DEC','','02/12/26','','50,000.00','59,650.00'],
+ ['','CONTINUED TEXT','','','','',''],
+ ['03/12/26','POS 512345XXXXXX1234 INDIAN OIL PETROL','','03/12/26','2,000.00','','57,650.00']];
+const hi=SB.findHeader(rows);eq(hi,2,'find header');
+const r=SB.rowsToTxns(rows.slice(hi+1),SB.mapHeader(rows[hi]),'auto');
+eq(r.txns.map(t=>[t.date,t.amt,t.dir,t.bal]),[['2026-12-01',350,'out',9650],['2026-12-02',50000,'in',59650],['2026-12-03',2000,'out',57650]],'rows');
+eq(r.txns[1].desc,'NEFT CR-ACME INFOTECH-SALARY DEC CONTINUED TEXT','continuation');
+const c=SB.checkBalance(r.txns);eq([c.ok,c.bad],[2,0],'balance');
+// single amount column, direction from balance, newest first
+const t2=[{date:'2026-12-03',amt:100,dir:null,bal:900},{date:'2026-12-02',amt:500,dir:null,bal:1000},{date:'2026-12-01',amt:50,dir:null,bal:500}];
+const c2=SB.checkBalance(t2);eq([t2.map(t=>t.dir),c2.newestFirst,c2.ok],[['out','in','out'],true,2],'balance infers direction');
+eq(['UPI-SWIGGY-SWIGGY@YBL-YESB0000001-412345678901-PAYMENT','UPI/DR/412345678901/Ramesh Kumar/SBIN/ramesh.k@oksbi/Payment','POS 512345XXXXXX1234 INDIAN OIL PETROL','UPI/412345678901/DR/9876543210@ybl/HDFC'].map(d=>SB.merchantOf(d)),
+ [{name:'Swiggy',key:'swiggy@ybl'},{name:'Ramesh Kumar',key:'ramesh.k@oksbi'},{name:'Indian Oil Petrol',key:'indian oil petrol'},{name:'9876543210',key:'9876543210@ybl'}],'merchant');
+const cat=(desc,dir='out',rules=[])=>SB.categorise({desc,dir,merchant:''},rules).cat;
+eq([cat('UPI-SWIGGY-SWIGGY@YBL'),cat('POS JIO-BP HYDERABAD'),cat('JIOMART ORDER'),cat('AIRTEL PREPAID'),cat('NETC FASTAG RECHARGE'),cat('CC PAYMENT 4XXX1234'),cat('INTEREST CREDITED','in'),cat('NEFT CR-ACME-SALARY','in'),cat('AMAZON REFUND','in'),cat('UPI FROM FRIEND','in'),cat('RANDOM SHOP'),cat('COLA SHOP'),cat('ATM WDL'),cat('UPI-RAMESH',"out",[{match:'ramesh',cat:'Rent'}])],
+ ['Food & dining','Fuel','Groceries','Bills & utilities','Tolls & FASTag','Transfers','Income','Income','Shopping','','','',"Cash",'Rent'],'categories');
+const ex=[{acc:'a',date:'2026-12-01',dir:'out',amt:20,desc:'TEA'}];
+const fr=[{date:'2026-12-01',dir:'out',amt:20,desc:'TEA'},{date:'2026-12-01',dir:'out',amt:20,desc:'TEA'}];
+eq([SB.markDuplicates('a',fr,ex),fr.map(t=>t.dup)],[1,[true,false]],'duplicates');
+const tot=SB.monthTotals([{date:'2026-12-01',dir:'out',amt:300,cat:'Food & dining',merchant:'Swiggy'},{date:'2026-12-02',dir:'in',amt:50,cat:'Food & dining',merchant:'Swiggy'},{date:'2026-12-03',dir:'in',amt:1000,cat:'',merchant:'X'},{date:'2026-12-04',dir:'out',amt:5000,cat:'Transfers'},{date:'2026-12-05',dir:'out',amt:80,cat:''}],'2026-12');
+eq([tot.spent,tot.income,tot.uncat,tot.cats],[330,1000,2,[{cat:'Food & dining',amt:250},{cat:'',amt:80}]],'totals');
+eq(SB.parseCSV('a;b\n"x;1";2\n').slice(0,2),[['a','b'],['x;1','2']],'csv delimiter');
+// PDF lines
+const it=(s,x,y,w)=>({s,x,y,w:w||s.length*5,h:9});
+const page=[it('Statement of account',40,800),it('Date',40,700),it('Narration',100,700),it('Withdrawal',330,704),it('Amount',330,695),it('Deposit',410,704),it('Amount',410,695),it('Balance',490,700),
+ it('01/12/26',40,680),it('UPI-SWIGGY-SWIGGY@YBL-',100,680),it('350.00',345,680,30),it('9,650.00',495,680,40),
+ it('412345678901',100,668),
+ it('02/12/26',40,656),it('SALARY ACME',100,656),it('50,000.00',415,656,45),it('59,650.00',490,656,45),
+ it('Page 1 of 1',250,60)];
+const lines=SB.groupLines(page);const tbl=SB.pdfTable([lines]);
+eq(tbl.header,['Date','Narration','Withdrawal Amount','Deposit Amount','Balance'],'pdf two-line header');
+const pr=SB.rowsToTxns(tbl.rows,SB.mapHeader(tbl.header),'auto');
+eq(pr.txns.map(t=>[t.date,t.desc,t.amt,t.dir]),[['2026-12-01','UPI-SWIGGY-SWIGGY@YBL- 412345678901',350,'out'],['2026-12-02','SALARY ACME',50000,'in']],'pdf rows');
+const loose=SB.pdfLooseLines([SB.groupLines([it('15 Nov 2026',40,700),it('AMAZON PAY',120,700),it('1,299.00',400,700,40),it('16 Nov 2026',40,680),it('PAYMENT RECEIVED',120,680),it('5,000.00 Cr',400,680,50)])],'card');
+eq(loose.map(t=>[t.date,t.desc,t.amt,t.dir]),[['2026-11-15','AMAZON PAY',1299,'out'],['2026-11-16','PAYMENT RECEIVED',5000,'in']],'loose card lines');
+console.log(fail?fail+' failed':'all unit tests pass');

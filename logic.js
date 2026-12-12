@@ -1,0 +1,408 @@
+/* Spendbook logic: reading statements, checking them and sorting transactions.
+   No DOM here, so the same file runs in the browser (window.SB) and in Node tests. */
+(function (root) {
+'use strict';
+
+const CATS = ['Food & dining', 'Groceries', 'Fuel', 'Tolls & FASTag', 'Transport', 'Shopping', 'Bills & utilities',
+  'Rent', 'EMI & loans', 'Health', 'Entertainment', 'Travel', 'Education', 'Personal care', 'Investments', 'Cash',
+  'Fees & charges', 'Other', 'Transfers', 'Income'];
+// Money moving between your own accounts, money coming in, and money set aside are not spending.
+const NOT_SPEND = new Set(['Transfers', 'Income', 'Investments']);
+
+/* ---------- dates and amounts ---------- */
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad = n => String(n).padStart(2, '0');
+function ymd(y, m, d) {
+  if (!(y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCMonth() === m - 1 ? y + '-' + pad(m) + '-' + pad(d) : null;
+}
+const yr = y => (y < 100 ? 2000 + y : y);
+const mon = w => MON[String(w).slice(0, 3).toLowerCase()] || 0;
+// Indian statements write day before month, so 05/01/2026 is 5 January.
+function parseDate(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') {
+    if (v > 20000 && v < 80000) { const t = new Date(Math.round((v - 25569) * 864e5)); return ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }
+    return null;
+  }
+  if (v instanceof Date) return isNaN(v) ? null : ymd(v.getFullYear(), v.getMonth() + 1, v.getDate());
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?!\d)/);
+  if (m) return ymd(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})(?!\d)/);
+  if (m) return ymd(yr(+m[3]), +m[2], +m[1]);
+  m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[-\/. ]?([A-Za-z]{3,9})[-\/.,' ]*(\d{4}|\d{2})(?!\d)/);
+  if (m && mon(m[2])) return ymd(yr(+m[3]), mon(m[2]), +m[1]);
+  m = s.match(/^([A-Za-z]{3,9})[ .-]?(\d{1,2}),? *(\d{4})(?!\d)/);
+  if (m && mon(m[1])) return ymd(+m[3], mon(m[1]), +m[2]);
+  return null;
+}
+// "1,23,456.78", "₹ 500", "250.00 Cr", "(120.00)", "-75" -> {n, suffix:'cr'|'dr'|'', minus}
+function parseAmount(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? { n: Math.abs(v), suffix: '', minus: v < 0 } : null;
+  let s = String(v).trim().replace(/ /g, ' ');
+  if (!s) return null;
+  let suffix = '', minus = false, m;
+  if ((m = s.match(/^(.*\d)\s*\(?(cr|dr)\)?\.?$/i))) { suffix = m[2].toLowerCase(); s = m[1]; }
+  s = s.replace(/^(rs\.?|inr|₹)\s*/i, '').trim();
+  if (/^\(.*\)$/.test(s)) { minus = true; s = s.slice(1, -1); }
+  if (/^-/.test(s)) { minus = true; s = s.slice(1); } else if (/-$/.test(s)) { minus = true; s = s.slice(0, -1); } else if (/^\+/.test(s)) s = s.slice(1);
+  s = s.replace(/^(rs\.?|inr|₹)\s*/i, '').replace(/[,\s]/g, '');
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  return { n: parseFloat(s), suffix, minus };
+}
+const r2 = x => Math.round(x * 100) / 100;
+
+/* ---------- column headings ---------- */
+const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[()\[\]₹:*]/g, ' ').replace(/\binr\b|\brs\.?/g, ' ').replace(/\s+/g, ' ').trim();
+function roleOf(h) {
+  const s = norm(h);
+  if (!s || s.length > 40) return null;
+  if (/balance|\bbal\b/.test(s)) return 'balance';
+  if (/^(dr ?\/ ?cr|cr ?\/ ?dr|debit ?\/ ?credit|credit ?\/ ?debit|type|txn type|transaction type|d ?\/ ?c|c ?\/ ?d)$/.test(s)) return 'drcr';
+  if (/withdraw|debit|^dr\.?( amount| amt\.?)?$|paid out|money out/.test(s)) return 'debit';
+  if (/deposit|credit|^cr\.?( amount| amt\.?)?$|paid in|money in/.test(s)) return 'credit';
+  if (/value ?(date|dt)/.test(s)) return 'vdate';
+  if (/(^|\s)(date|dt\.?)$|^date\b|^(txn|tran|trans|transaction|posting|post|book|booking)\.? ?(date|dt)/.test(s)) return 'date';
+  if (/narration|description|particulars|details|remarks|merchant|transaction$|^transactions?$/.test(s)) return 'desc';
+  if (/^(transaction |txn )?(amount|amt)\b|^amount/.test(s)) return 'amount';
+  if (/ref|chq|cheque|utr|instrument/.test(s)) return 'ref';
+  return null;
+}
+const ROLES = ['date', 'desc', 'debit', 'credit', 'amount', 'drcr', 'balance', 'ref'];
+function mapHeader(cells) {
+  const map = {}; ROLES.forEach(r => (map[r] = -1));
+  let vdate = -1;
+  cells.forEach((c, i) => {
+    const r = roleOf(c);
+    if (r === 'vdate') { if (vdate < 0) vdate = i; return; }
+    if (r && map[r] < 0) map[r] = i;
+  });
+  if (map.date < 0) map.date = vdate;
+  return map;
+}
+function headerScore(cells) {
+  const m = mapHeader(cells);
+  if (m.date < 0 || (m.debit < 0 && m.credit < 0 && m.amount < 0)) return 0;
+  return ROLES.filter(r => m[r] >= 0).length;
+}
+// The heading row is the one that names a date column and an amount column; statements often put account details above it.
+function findHeader(rows, limit) {
+  let best = -1, score = 2;
+  for (let i = 0; i < Math.min(rows.length, limit || 80); i++) {
+    const s = headerScore(rows[i] || []);
+    if (s > score) { score = s; best = i; }
+  }
+  return best;
+}
+const sigOf = cells => cells.map(norm).filter(Boolean).join('|');
+
+/* ---------- rows to transactions ---------- */
+const cellAt = (r, i) => (i >= 0 && r ? r[i] : '');
+const text = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+const SKIP_ROW = /^(opening|closing) balance|^balance (b\/f|c\/f|brought|carried)|^b\/f$|^c\/f$|^total\b/i;
+/* mode for a single amount column: 'signed' (minus = money out), 'card' (Cr = money in, minus = money in),
+   'auto' (read the direction from the running balance) */
+function direction(a, ind, mode) {
+  const i = String(ind || '').trim().toLowerCase();
+  if (/^(cr|c|credit|deposit)\b/.test(i)) return 'in';
+  if (/^(dr|d|debit|withdraw)/.test(i)) return 'out';
+  if (a.suffix === 'cr') return 'in';
+  if (a.suffix === 'dr') return 'out';
+  if (mode === 'card') return a.minus ? 'in' : 'out';
+  if (mode === 'signed') return a.minus ? 'out' : 'in';
+  return a.minus ? 'out' : null;
+}
+function rowsToTxns(rows, map, mode) {
+  const out = []; let last = null, chain = false, skipped = 0;
+  for (const r of rows) {
+    if (r.brk) chain = false;
+    const date = parseDate(cellAt(r, map.date));
+    const desc = text(cellAt(r, map.desc));
+    if (!date) {
+      // A line with no date and no amount continues the description above it.
+      const anyAmt = ['debit', 'credit', 'amount', 'balance'].some(k => { const a = parseAmount(cellAt(r, map[k])); return a && a.n > 0; });
+      if (chain && last && desc && !anyAmt && !SKIP_ROW.test(desc)) last.desc = text(last.desc + ' ' + desc);
+      else chain = false;
+      continue;
+    }
+    if (SKIP_ROW.test(desc)) { chain = false; continue; }
+    let amt = 0, dir = null;
+    const d = parseAmount(cellAt(r, map.debit)), c = parseAmount(cellAt(r, map.credit));
+    if (d && d.n > 0) { amt = d.n; dir = 'out'; }
+    else if (c && c.n > 0) { amt = c.n; dir = 'in'; }
+    else {
+      const a = parseAmount(cellAt(r, map.amount));
+      if (a && a.n > 0) { amt = a.n; dir = direction(a, cellAt(r, map.drcr), mode); }
+    }
+    if (!(amt > 0)) { skipped++; chain = false; continue; }
+    const b = parseAmount(cellAt(r, map.balance));
+    const t = { date, desc, amt: r2(amt), dir, bal: b ? r2(b.n * (b.suffix === 'dr' || b.minus ? -1 : 1)) : null, ref: text(cellAt(r, map.ref)) };
+    out.push(t); last = t; chain = true;
+  }
+  return { txns: out, skipped };
+}
+
+/* ---------- PDF text to lines and rows ---------- */
+// items: {s, x, y, w, h} in PDF units (y grows upwards). Returns lines top to bottom, each split into cells.
+function groupLines(items) {
+  const its = items.filter(i => i.s && i.s.trim()).slice().sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  for (const it of its) {
+    const h = it.h || 8, L = lines[lines.length - 1];
+    if (L && Math.abs(L.y - it.y) <= Math.max(1.5, 0.45 * Math.min(h, L.h))) L.items.push(it);
+    else lines.push({ y: it.y, h, items: [it] });
+  }
+  return lines.map(L => {
+    const cells = [];
+    for (const it of L.items.sort((a, b) => a.x - b.x)) {
+      const c = cells[cells.length - 1], gap = c ? it.x - c.x1 : 0;
+      if (c && gap < 0.4 * L.h) { c.s += (gap > 0.12 * L.h && !/\s$/.test(c.s) && !/^\s/.test(it.s) ? ' ' : '') + it.s; c.x1 = Math.max(c.x1, it.x + it.w); }
+      else cells.push({ s: it.s, x0: it.x, x1: it.x + it.w });
+    }
+    cells.forEach(c => (c.s = text(c.s)));
+    return { y: L.y, h: L.h, cells: cells.filter(c => c.s) };
+  });
+}
+// A heading split over two lines ("Withdrawal" / "Amount") is joined by column position.
+function joinLines(a, b) {
+  const cells = a.cells.map(c => ({ ...c }));
+  for (const d of b.cells) {
+    const c = cells.find(c => Math.min(c.x1, d.x1) - Math.max(c.x0, d.x0) > 0);
+    if (c) { c.s += ' ' + d.s; c.x0 = Math.min(c.x0, d.x0); c.x1 = Math.max(c.x1, d.x1); } else cells.push({ ...d });
+  }
+  cells.sort((p, q) => p.x0 - q.x0);
+  return { y: a.y, h: a.h, cells };
+}
+function findLineHeader(lines) {
+  let best = null, score = 2;
+  for (let i = 0; i < lines.length; i++) {
+    const one = headerScore(lines[i].cells.map(c => c.s));
+    if (one > score) { score = one; best = { i, end: i, cells: lines[i].cells }; }
+    if (i + 1 < lines.length && lines[i].y - lines[i + 1].y < 2.2 * lines[i].h) {
+      const j = joinLines(lines[i], lines[i + 1]), two = headerScore(j.cells.map(c => c.s));
+      const wordsOnly = !lines[i + 1].cells.some(c => parseDate(c.s) || parseAmount(c.s));
+      if (two > score || (wordsOnly && two === score && best && best.i === i)) { score = two; best = { i, end: i + 1, cells: j.cells }; }
+    }
+  }
+  return best;
+}
+const FOOTER = /page \d+ of \d+|computer generated|does not require (a )?signature|statement summary|end of statement|generated on|^\*+|registered office|call us|customer care|toll free/i;
+function assign(cells, cols) {
+  const row = cols.map(() => '');
+  for (const c of cells) {
+    let k = -1, best = 0;
+    cols.forEach((h, i) => { const ov = Math.min(c.x1, h.x1) - Math.max(c.x0, h.x0); if (ov > best) { best = ov; k = i; } });
+    if (k < 0) {
+      const mid = (c.x0 + c.x1) / 2; let dist = Infinity;
+      cols.forEach((h, i) => { const dd = mid < h.x0 ? h.x0 - mid : mid > h.x1 ? mid - h.x1 : 0; if (dd < dist) { dist = dd; k = i; } });
+    }
+    row[k] = row[k] ? row[k] + ' ' + c.s : c.s;
+  }
+  return row;
+}
+// pages: array of line arrays. Uses the heading found on each page, or the last one seen.
+function pdfTable(pages) {
+  let cols = null, header = null;
+  const rows = [];
+  for (const lines of pages) {
+    const h = findLineHeader(lines);
+    let start = 0;
+    if (h) { cols = h.cells; header = h.cells.map(c => c.s); start = h.end + 1; }
+    if (!cols) continue;
+    const gaps = []; for (let i = start + 1; i < lines.length; i++) gaps.push(lines[i - 1].y - lines[i].y);
+    gaps.sort((a, b) => a - b);
+    const typical = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 14;
+    let ended = false;
+    for (let i = start; i < lines.length; i++) {
+      const L = lines[i], joined = L.cells.map(c => c.s).join(' ');
+      if (FOOTER.test(joined)) { if (/statement summary|end of statement/i.test(joined)) ended = true; continue; }
+      if (ended) continue;
+      const row = assign(L.cells, cols);
+      row.brk = i === start || (lines[i - 1].y - L.y) > 2.4 * typical;
+      rows.push(row);
+    }
+  }
+  return header ? { header, rows } : null;
+}
+// Statements with no heading row: a date at the start, amounts with two decimals at the end.
+const TAIL_AMT = /\s+(-?[\d,]+\.\d{2})\s*(cr|dr)?\.?$/i;
+function pdfLooseLines(pages, mode) {
+  const out = []; let last = null;
+  for (const lines of pages) {
+    let prevY = null;
+    for (const L of lines) {
+      let s = L.cells.map(c => c.s).join('  ');
+      const brk = prevY == null || prevY - L.y > 2.6 * L.h; prevY = L.y;
+      if (FOOTER.test(s)) { last = null; continue; }
+      const words = s.split(/\s+/);
+      let date = null, used = 0;
+      for (let k = 3; k >= 1 && !date; k--) { const d = parseDate(words.slice(0, k).join(' ')); if (d) { date = d; used = k; } }
+      if (!date) { if (last && !brk && !TAIL_AMT.test(' ' + s)) last.desc = text(last.desc + ' ' + s); else last = null; continue; }
+      s = ' ' + words.slice(used).join(' ');
+      const amts = []; let m;
+      while (amts.length < 3 && (m = s.match(TAIL_AMT))) { amts.unshift(m); s = s.slice(0, m.index); }
+      if (!amts.length) { last = null; continue; }
+      s = s.trim();
+      const vw = s.split(/\s+/); for (let k = 3; k >= 1; k--) if (parseDate(vw.slice(0, k).join(' '))) { s = vw.slice(k).join(' '); break; }
+      const a = parseAmount(amts.length > 1 ? amts[amts.length - 2][1] + (amts[amts.length - 2][2] || '') : amts[0][1] + (amts[0][2] || ''));
+      const b = amts.length > 1 ? parseAmount(amts[amts.length - 1][1] + (amts[amts.length - 1][2] || '')) : null;
+      if (!a || !(a.n > 0) || SKIP_ROW.test(s)) { last = null; continue; }
+      const t = { date, desc: text(s), amt: r2(a.n), dir: direction(a, '', mode), bal: b ? r2(b.n * (b.suffix === 'dr' || b.minus ? -1 : 1)) : null, ref: '' };
+      out.push(t); last = t;
+    }
+  }
+  return out;
+}
+
+/* ---------- running balance check ---------- */
+// Each row's balance should equal the one before it plus or minus the amount. That confirms the row was read
+// correctly and tells money in from money out when the statement has a single amount column.
+function checkBalance(txns) {
+  const tol = 0.011, near = (a, b) => Math.abs(a - b) < tol;
+  const has = txns.filter(t => t.bal != null).length;
+  txns.forEach(t => (t.chk = ''));
+  if (has < 2) { txns.forEach(t => { if (!t.dir) t.dir = 'out'; }); return { has: false }; }
+  let f = 0, b = 0;
+  for (let i = 1; i < txns.length; i++) {
+    const p = txns[i - 1], c = txns[i];
+    if (p.bal == null || c.bal == null) continue;
+    if (near(Math.abs(c.bal - p.bal), c.amt)) f++;
+    if (near(Math.abs(p.bal - c.bal), p.amt)) b++;
+  }
+  const fwd = f >= b;
+  let ok = 0, bad = 0, fixed = 0;
+  for (let i = 0; i < txns.length; i++) {
+    const t = txns[i], o = fwd ? txns[i - 1] : txns[i + 1];
+    if (!o || t.bal == null || o.bal == null) continue;
+    const ch = t.bal - o.bal;
+    if (near(Math.abs(ch), t.amt)) {
+      const d = ch > 0 ? 'in' : 'out';
+      if (t.dir && t.dir !== d) fixed++;
+      t.dir = d; t.chk = 'ok'; ok++;
+    } else { t.chk = 'bad'; bad++; }
+  }
+  txns.forEach(t => { if (!t.dir) t.dir = 'out'; });
+  return { has: true, ok, bad, fixed, newestFirst: !fwd };
+}
+
+/* ---------- merchant names ---------- */
+const STOP = new Set(['upi', 'dr', 'cr', 'p2a', 'p2m', 'p2p', 'pay', 'payment', 'paid', 'to', 'from', 'by', 'transfer', 'trf', 'sent', 'received',
+  'collect', 'request', 'na', 'imps', 'neft', 'rtgs', 'mb', 'ib', 'inb', 'mob', 'upiar', 'upiint', 'rev', 'ref', 'txn', 'bank', 'ltd', 'pvt',
+  'limited', 'private', 'india', 'yes', 'no', 'note', 'pos', 'ecom', 'atm', 'bil', 'onl', 'ach', 'nach', 'si', 'debit', 'credit', 'card',
+  'purchase', 'mmt', 'ift', 'ft', 'tpt', 'oth', 'other', 'others', 'remarks', 'bhim', 'via', 'the', 'and', 'for', 'of', 'okaxis', 'okhdfcbank',
+  'oksbi', 'okicici', 'ybl', 'paytm', 'apl', 'ibl', 'axl', 'cc']);
+const BANKCODE = /^[a-z]{4}0[a-z0-9]{6}$|^(hdfc|icic|sbin|utib|kkbk|yesb|punb|barb|cnrb|ubin|idib|indb|fdrl|kvbl|cbin|ioba|mahb|sibl|rbl|idfb|aubl|pytm|airp|jaka|ratn|esfb|ujvn)\w*$/;
+const tc = s => s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+function merchantOf(desc) {
+  const s = String(desc || '');
+  if (/(^|[^a-z])(nwd|atw|atm|cash wdl|cash withdrawal)([^a-z]|$)/i.test(s)) return { name: 'ATM cash', key: 'atm' };
+  if (/^(int\.?|interest)\b/i.test(s.trim())) return { name: 'Bank interest', key: 'interest' };
+  if (/payment received|thank you for (your )?payment|^payment - thank you/i.test(s)) return { name: 'Card payment', key: 'payment received' };
+  const vpaM = s.match(/[\w.]{2,}@[a-z]{2,}/i), vpa = vpaM ? vpaM[0].toLowerCase() : '';
+  const toks = s.split(/upi/i.test(s) || (s.match(/-/g) || []).length > 2 ? /[\/|:\-]+/ : /[\/|:]+|\s-\s/).map(t => t.trim()).filter(Boolean);
+  let name = '';
+  for (const t of toks) {
+    if (t.includes('@')) continue;
+    const w = t.toLowerCase().replace(/[^a-z0-9&.' ]/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\b[x*]{2,}\d*\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!w || w.length < 3 || !/[a-z]{3}/.test(w) || BANKCODE.test(w.replace(/\s/g, ''))) continue;
+    const words = w.split(' ').filter(x => x.length > 1 && !STOP.has(x) && !/^\d/.test(x) && !/\d{3,}/.test(x));
+    if (!words.length || words.join('').length < 3) continue;
+    name = words.slice(0, 4).join(' ');
+    break;
+  }
+  if (!name && vpa) { const local = vpa.split('@')[0]; name = /^\d+$/.test(local) ? local : local.replace(/[._\-]?\d{4,}$/, '').replace(/[._\-]/g, ' '); }
+  return { name: tc(name || s.slice(0, 30)).trim(), key: vpa || name.toLowerCase().trim() };
+}
+
+/* ---------- categories ---------- */
+const BUILTIN = [
+  ['Fuel', ['indian oil', 'iocl', 'hpcl', 'hindustan petroleum', 'bpcl', 'bharat petroleum', 'jio-bp', 'jio bp', 'jiobp', 'shell', 'nayara', 'petrol', 'petroleum', 'fuel', 'filling station', 'fuels']],
+  ['Tolls & FASTag', ['fastag', 'netc', 'toll', 'nhai']],
+  ['Food & dining', ['swiggy', 'zomato', 'dominos', "domino's", 'mcdonald', 'mcdonalds', 'kfc', 'pizza', 'burger', 'restaurant', 'cafe', 'starbucks', 'biryani', 'eatsure', 'chaayos', 'barbeque', 'haldiram', 'bakery', 'sweets']],
+  ['Groceries', ['blinkit', 'zepto', 'bigbasket', 'big basket', 'instamart', 'dmart', 'avenue supermarts', 'ratnadeep', 'more retail', 'reliance fresh', 'reliance smart', 'jiomart', 'supermarket', 'kirana', 'grocery', 'groceries', 'vegetables', 'milk', 'dairy', 'spencer', 'nature s basket']],
+  ['Transport', ['uber', 'ola', 'olacabs', 'rapido', 'metro', 'parking', 'namma yatri', 'auto rickshaw', 'blusmart']],
+  ['Travel', ['irctc', 'makemytrip', 'goibibo', 'indigo', 'air india', 'akasa', 'spicejet', 'vistara', 'redbus', 'cleartrip', 'oyo', 'yatra', 'ixigo', 'airbnb', 'hotel']],
+  ['Shopping', ['amazon', 'amzn', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'croma', 'reliance digital', 'decathlon', 'ikea', 'tata cliq', 'lifestyle', 'westside', 'pantaloons', 'zudio', 'shoppers stop', 'lenskart']],
+  ['Bills & utilities', ['airtel', 'jio', 'vodafone', 'vi', 'bsnl', 'electricity', 'tsspdcl', 'tgspdcl', 'bescom', 'tneb', 'msedcl', 'apspdcl', 'water', 'gas', 'lpg', 'indane', 'bharat gas', 'hp gas', 'act fibernet', 'broadband', 'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'mobile bill']],
+  ['Entertainment', ['netflix', 'spotify', 'hotstar', 'jiohotstar', 'prime video', 'primevideo', 'bookmyshow', 'pvr', 'inox', 'youtube', 'zee5', 'sonyliv', 'apple music', 'steam', 'playstation']],
+  ['Health', ['pharmacy', 'apollo', 'medplus', '1mg', 'tata 1mg', 'pharmeasy', 'hospital', 'clinic', 'diagnostic', 'diagnostics', 'netmeds', 'lab', 'medical', 'dental', 'cult.fit', 'cultfit', 'gym']],
+  ['Education', ['school', 'college', 'university', 'tuition', 'udemy', 'coursera', 'byju', 'unacademy', 'books']],
+  ['Personal care', ['salon', 'urban company', 'urbanclap', 'spa', 'barber']],
+  ['Rent', ['rent', 'nobroker', 'house rent']],
+  ['EMI & loans', ['emi', 'loan', 'bajaj fin', 'bajaj finance', 'home loan', 'car loan']],
+  ['Investments', ['zerodha', 'groww', 'mutual fund', 'sip', 'nps', 'ppf', 'indian clearing corp', 'kuvera', 'coin by zerodha', 'upstox', 'angel one', 'smallcase', 'fixed deposit', 'recurring deposit', 'rd instal', 'fd booking']],
+  ['Cash', ['atm', 'cash wdl', 'cash withdrawal', 'atw', 'nwd', 'cash wd']],
+  ['Fees & charges', ['charges', 'chgs', 'chg', 'gst', 'annual fee', 'penalty', 'late fee', 'sms alert', 'service charge', 'finance charge', 'interest charged', 'markup fee', 'surcharge']]
+];
+const TRANSFER = /credit card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbill|\bcred\b|cred club|payment received|thank you for (your )?payment|bbps payment received|autopay|auto debit.*card|\bto self\b|\bself transfer\b|own account|sweep (in|out)/i;
+const INCOME = /salary|\bsal\b|\binterest\b|int\.? ?pd|int\.? credit|dividend|cashback|refund|reversal|reward/i;
+const rx = w => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
+const BUILT = BUILTIN.map(([cat, ws]) => [cat, ws.map(rx)]);
+// First match wins: your rules, then transfers between your own accounts, then the built-in list.
+function categorise(t, rules) {
+  const s = (t.desc + ' ' + (t.merchant || '')).toLowerCase();
+  for (const r of rules || []) if (r.match && s.includes(r.match.toLowerCase())) return { cat: r.cat, by: 'rule' };
+  if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
+  if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend/.test(s)) return { cat: 'Income', by: 'auto' };
+  for (const [cat, res] of BUILT) if (res.some(re => re.test(s))) return { cat, by: 'auto' };
+  if (t.dir === 'in' && INCOME.test(s)) return { cat: 'Income', by: 'auto' };
+  return { cat: '', by: '' };
+}
+
+/* ---------- duplicates ---------- */
+const dupKey = (acc, t) => [acc, t.date, t.dir, t.amt.toFixed(2), String(t.desc).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48)].join('|');
+// Two identical rows in one statement are both kept; a row is a repeat only if it is already saved as often as it appears.
+function markDuplicates(acc, fresh, existing) {
+  const have = {}, seen = {};
+  existing.forEach(t => { const k = dupKey(t.acc, t); have[k] = (have[k] || 0) + 1; });
+  let n = 0;
+  fresh.forEach(t => { const k = dupKey(acc, t); seen[k] = (seen[k] || 0) + 1; t.dup = seen[k] <= (have[k] || 0); if (t.dup) n++; });
+  return n;
+}
+
+/* ---------- totals ---------- */
+// Spending in a category is money out minus refunds into it. Uncategorised money in is not treated as a refund.
+function monthTotals(txns, ym) {
+  const by = {}, merch = {};
+  let spent = 0, income = 0, invested = 0, uncat = 0;
+  for (const t of txns) {
+    if (t.date.slice(0, 7) !== ym) continue;
+    const c = t.cat || '';
+    if (!c) uncat++;
+    if (c === 'Income' || (!c && t.dir === 'in')) { if (t.dir === 'in') income += t.amt; continue; }
+    if (c === 'Transfers') continue;
+    const v = t.dir === 'out' ? t.amt : -t.amt;
+    if (c === 'Investments') { invested += v; continue; }
+    by[c || ''] = (by[c || ''] || 0) + v; spent += v;
+    if (t.dir === 'out') { const k = t.merchant || '?'; merch[k] = (merch[k] || 0) + t.amt; }
+  }
+  const cats = Object.keys(by).map(k => ({ cat: k, amt: r2(by[k]) })).filter(x => Math.abs(x.amt) >= 0.01).sort((a, b) => b.amt - a.amt);
+  const top = Object.keys(merch).map(k => ({ name: k, amt: r2(merch[k]) })).sort((a, b) => b.amt - a.amt).slice(0, 5);
+  return { spent: r2(spent), income: r2(income), invested: r2(invested), uncat, cats, top };
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(textIn) {
+  const t = String(textIn).replace(/^﻿/, '');
+  const first = t.split(/\r?\n/).slice(0, 30).join('\n');
+  const delim = [',', ';', '\t', '|'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.map(r => r.map(x => x.trim()));
+}
+
+const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
+  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2 };
+if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
+})(typeof window !== 'undefined' ? window : globalThis);
