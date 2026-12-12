@@ -113,8 +113,8 @@ const todayYm=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMon
 const catName=c=>c||'Uncategorised';
 
 /* ---------- data ---------- */
-let S={v:1,accounts:[],txns:[],rules:[],maps:{},imports:[]};
-function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign({v:1,accounts:[],txns:[],rules:[],maps:{},imports:[]},p)}catch(e){}}
+let S={v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]}};
+function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign({v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]}},p)}catch(e){}}
 function save(){
   try{const j=JSON.stringify(S);localStorage.setItem(KEY,j);return true}
   catch(e){toast('Could not save on this phone. Download a backup from More.');return false}
@@ -123,9 +123,18 @@ const acct=id=>S.accounts.find(a=>a.id===id);
 // Re-sort every transaction you have not set by hand, after a rule is added or removed.
 function recategorise(){
   let n=0;
-  for(const t of S.txns){if(t.by==='user')continue;const c=SB.categorise(t,S.rules);if(c.cat!==t.cat||c.by!==t.by){t.cat=c.cat;t.by=c.by;n++}}
+  for(const t of S.txns){if(t.by==='user')continue;const c=SB.categorise(t,S.rules,S.own);if(c.cat!==t.cat||c.by!==t.by){t.cat=c.cat;t.by=c.by;n++}}
   return n;
 }
+
+// Adds names and account endings to yours. Returns how many were new.
+function addOwn(o){
+  let n=0;
+  (o.names||[]).forEach(v=>{if(v&&!S.own.names.includes(v)){S.own.names.push(v);n++}});
+  (o.accts||[]).forEach(v=>{if(v&&!S.own.accts.includes(v)){S.own.accts.push(v);n++}});
+  return n;
+}
+const ownLabel=o=>[].concat((o.names||[]).map(n=>n.replace(/\b[a-z]/g,c=>c.toUpperCase())),(o.accts||[]).map(a=>'account ending '+a)).join(' · ');
 
 /* ---------- ui state ---------- */
 let tab='overview',month=null,F={q:'',cat:'*',acc:'*',month:''},limit=200,armed=null;
@@ -238,7 +247,11 @@ function viewRules(){
 function viewMore(){
   let h='<div class="stack"><div class="card"><h2>Accounts</h2>';
   h+=S.accounts.length?S.accounts.map(a=>{const n=S.txns.filter(t=>t.acc===a.id).length;return '<div class="line"><span><b>'+esc(a.name)+'</b><br><span class="sub">'+(a.kind==='card'?'Credit card':'Bank account')+' · '+n+' transaction'+(n===1?'':'s')+'</span></span><span><button class="btn sm ghost" type="button" data-act="ren-acc" data-id="'+esc(a.id)+'">Rename</button><button class="btn sm ghost danger" type="button" data-act="del-acc" data-id="'+esc(a.id)+'">Delete</button></span></div>'}).join(''):'<p class="sub">Accounts are added when you import a statement.</p>';
-  h+='</div>';
+  h+='</div><div class="card"><h2>You</h2><p class="sub" style="margin-bottom:10px">Money moved between these is counted as Transfers, not spending. Spendbook picks up your name and account number from each statement.</p>';
+  const ownRow=(kind,v,label)=>'<div class="line"><span>'+esc(label)+'</span><button class="btn sm ghost danger" type="button" data-act="del-own" data-kind="'+kind+'" data-v="'+esc(v)+'">Remove</button></div>';
+  h+=S.own.names.map(n=>ownRow('names',n,ownLabel({names:[n]}))).join('')+S.own.accts.map(a=>ownRow('accts',a,ownLabel({accts:[a]}))).join('');
+  if(!S.own.names.length&&!S.own.accts.length)h+='<p class="sub">Nothing yet.</p>';
+  h+='<div class="row2" style="margin-top:8px"><input id="own-v" aria-label="Your name or account number" placeholder="Your name or account number" autocomplete="off"><button class="btn" type="button" data-act="add-own">Add</button></div></div>';
   if(S.imports.length){
     h+='<div class="card"><h2>Imports</h2>'+S.imports.slice().reverse().slice(0,20).map(i=>'<div class="line"><span><b>'+esc(i.file)+'</b><br><span class="sub">'+esc((acct(i.acc)||{}).name||'Deleted account')+' · '+i.n+' added'+(i.from?' · '+fmtDate(i.from)+' to '+fmtDate(i.to):'')+'</span></span><button class="btn sm ghost" type="button" data-act="undo-imp" data-id="'+esc(i.id)+'">Undo</button></div>').join('')+'</div>';
   }
@@ -262,7 +275,7 @@ function restore(text){
   let j;try{j=JSON.parse(text)}catch(e){return toast('That file is not a Spendbook backup.')}
   if(!j||j.app!=='spendbook'||!Array.isArray(j.txns)||!Array.isArray(j.accounts))return toast('That file is not a Spendbook backup.');
   if(!j.txns.every(t=>t&&t.id&&/^\d{4}-\d\d-\d\d$/.test(t.date)&&typeof t.amt==='number'&&(t.dir==='in'||t.dir==='out')))return toast('That backup has damaged entries, so nothing was changed.');
-  S={v:1,accounts:j.accounts,txns:j.txns,rules:j.rules||[],maps:j.maps||{},imports:j.imports||[]};
+  S={v:1,accounts:j.accounts,txns:j.txns,rules:j.rules||[],maps:j.maps||{},imports:j.imports||[],own:j.own&&Array.isArray(j.own.names)&&Array.isArray(j.own.accts)?j.own:{names:[],accts:[]}};
   save();month=null;render();toast('Backup restored: '+S.txns.length+' transactions');
 }
 
@@ -302,7 +315,7 @@ function accountFromPick(){
 async function startRead(file){
   const a=accountFromPick();
   if(!a){drawImport('Name the new account first, then choose the file.');return}
-  IM.account=a;IM.file=file.name;IM.step='busy';drawImport('Reading '+file.name+'…');
+  IM.account=a;IM.file=file.name;IM.found=SB.findOwner([],file.name);IM.useOwn=true;IM.step='busy';drawImport('Reading '+file.name+'…');
   try{
     const buf=await file.arrayBuffer();IM.buf=buf;
     const name=file.name.toLowerCase(),head=new Uint8Array(buf.slice(0,5));
@@ -343,6 +356,8 @@ async function readPdf(password){
   }
   doc.destroy();
   if(chars<20){IM.step='pick';drawImport('This PDF is a scanned image with no text in it. Download a CSV, Excel or text PDF statement instead.');return}
+  const top=pages[0]||[],th=SB.findLineHeader(top);
+  IM.found=SB.findOwner(top.slice(0,th?th.i:30).flatMap(L=>L.cells.map(c=>c.s)),IM.file);
   const tbl=SB.pdfTable(pages);
   if(tbl&&tbl.rows.length){
     const m=SB.mapHeader(tbl.header),test=SB.rowsToTxns(tbl.rows,m,defaultMode(m));
@@ -360,19 +375,23 @@ function tableSource(rows,hiGiven){
   let hi=hiGiven!=null?hiGiven:SB.findHeader(rows);
   if(hi<0)hi=rows.findIndex(r=>r.filter(c=>String(c).trim()).length>=3);
   if(hi<0)hi=0;
+  if(hi>0)IM.found=SB.findOwner(rows.slice(0,hi).map(r=>r.map(c=>String(c).trim()).filter(Boolean).join(': ')),IM.file); // a label and its value often sit in separate cells
   const header=rows[hi].map(c=>String(c).trim()),sig=SB.sigOf(header),saved=S.maps[sig];
   const map=saved&&saved.map?Object.assign({},saved.map):SB.mapHeader(header);
   IM.src={type:'table',header,rows:rows.slice(hi+1),sig};
   IM.map=map;IM.mode=saved&&saved.mode?saved.mode:defaultMode(map);
   IM.step='review';build();drawImport();
 }
+// Yours, plus what this statement says about you unless you untick it.
+function ownNow(){const f=IM.found||{};return IM.useOwn?{names:S.own.names.concat(f.names||[]),accts:S.own.accts.concat(f.accts||[])}:S.own}
+const foundNew=()=>{const f=IM.found||{};return {names:(f.names||[]).filter(n=>!S.own.names.includes(n)),accts:(f.accts||[]).filter(a=>!S.own.accts.includes(a))}};
 // Reads the rows with the current column choices, then checks balances, names payees, sorts and finds repeats.
 function build(){
   let txns,skipped=0;
   if(IM.src.type==='table'){const r=SB.rowsToTxns(IM.src.rows,IM.map,IM.mode);txns=r.txns;skipped=r.skipped}
   else txns=SB.pdfLooseLines(IM.src.pages,IM.src.mode);
   IM.bal=SB.checkBalance(txns);
-  for(const t of txns){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key;const c=SB.categorise(t,S.rules);t.cat=c.cat;t.by=c.by}
+  for(const t of txns){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key;const c=SB.categorise(t,S.rules,ownNow());t.cat=c.cat;t.by=c.by}
   IM.dups=SB.markDuplicates(IM.account.id,txns,S.txns);
   IM.txns=txns;IM.skipped=skipped;
 }
@@ -398,6 +417,9 @@ function drawReview(){
       (single?'<label class="fld" style="margin-top:8px">The amount column shows<select id="im-mode"><option value="auto"'+(IM.mode==='auto'?' selected':'')+'>Work it out from the balance</option><option value="signed"'+(IM.mode==='signed'?' selected':'')+'>Minus means money out</option><option value="card"'+(IM.mode==='card'?' selected':'')+'>Spends, with refunds and payments marked Cr</option></select></label>':'')+
       '<p class="hint" style="margin-top:8px">Spendbook remembers these choices for files with the same headings.</p></details>';
   }
+  const fn=foundNew();
+  if(fn.names.length||fn.accts.length){const n=T.filter(t=>t.by==='own').length;
+    h+='<label class="check"><input type="checkbox" id="im-own"'+(IM.useOwn?' checked':'')+'> This is me: '+esc(ownLabel(fn))+'. Money moved to or from me counts as Transfers'+(IM.useOwn&&n?' ('+n+' here)':'')+'.</label>'}
   if(fresh.length)h+='<label class="check"><input type="checkbox" id="im-remember"'+(IM.remember?' checked':'')+'> Remember categories I change as rules</label>';
   h+='<div>'+T.map((t,i)=>'<div class="rv'+(t.dup?' dup':'')+'"><span><b>'+esc(t.merchant)+'</b>'+(t.chk==='bad'?' <span class="warn" title="Does not match the running balance">⚠</span>':'')+'<br><small>'+fmtDate(t.date)+' · '+esc(t.desc)+(t.dup?' · already imported':'')+'</small></span><b class="num'+(t.dir==='in'?' in':'')+'">'+signed(t)+'</b>'+
     (t.dup?'':'<select data-row="'+i+'" aria-label="Category">'+catOptions(t.cat,true)+'</select>')+'</div>').join('')+'</div>';
@@ -405,6 +427,7 @@ function drawReview(){
   openSheet(h);
   document.querySelectorAll('#layer select[data-role]').forEach(s=>s.addEventListener('change',e=>{IM.map[e.target.dataset.role]=+e.target.value;build();drawReview()}));
   const md=$('#im-mode');if(md)md.addEventListener('change',e=>{IM.mode=e.target.value;build();drawReview()});
+  const io=$('#im-own');if(io)io.addEventListener('change',e=>{IM.useOwn=e.target.checked;const keep=IM.txns.filter(t=>t.changed);build();keep.forEach(k=>{const t=IM.txns.find(x=>x.date===k.date&&x.amt===k.amt&&x.desc===k.desc);if(t){t.cat=k.cat;t.by='user';t.changed=true}});drawReview()});
   const rm=$('#im-remember');if(rm)rm.addEventListener('change',e=>{IM.remember=e.target.checked});
   document.querySelectorAll('#layer select[data-row]').forEach(s=>s.addEventListener('change',e=>{
     const t=IM.txns[+e.target.dataset.row];t.cat=e.target.value;t.by='user';t.changed=true;
@@ -423,7 +446,8 @@ function doImport(){
   if(IM.src.type==='table')S.maps[IM.src.sig]={map:IM.map,mode:IM.mode};
   let rules=0;
   if(IM.remember)fresh.filter(t=>t.changed&&t.cat&&t.mkey).forEach(t=>{if(!S.rules.some(r=>r.match===t.mkey&&r.cat===t.cat)){S.rules=S.rules.filter(r=>r.match!==t.mkey);S.rules.unshift({id:uid(),match:t.mkey,cat:t.cat});rules++}});
-  if(rules)recategorise();
+  const owned=IM.useOwn?addOwn(foundNew()):0;
+  if(rules||owned)recategorise();
   if(!save()){return}
   month=imp.to.slice(0,7);tab='overview';closeSheet();render();
   toast('Imported '+imp.n+' transaction'+(imp.n===1?'':'s')+(rules?' · '+rules+' new rule'+(rules===1?'':'s'):''));
@@ -450,11 +474,16 @@ document.addEventListener('click',e=>{
     case 'ren-acc':{const a=acct(id);if(!a)break;const n=prompt('Account name',a.name);if(n&&n.trim()){a.name=n.trim();save();render()}break}
     case 'del-acc':{if(!arm('da'+id,b,'Tap again: deletes its transactions'))break;S.accounts=S.accounts.filter(a=>a.id!==id);S.txns=S.txns.filter(t=>t.acc!==id);save();render();toast('Account deleted');break}
     case 'undo-imp':{const i=S.imports.find(x=>x.id===id);if(!i)break;if(!arm('ui'+id,b,'Tap again to remove '+i.n))break;S.txns=S.txns.filter(t=>t.imp!==id);S.imports=S.imports.filter(x=>x.id!==id);save();render();toast('Import removed');break}
-    case 'backup':download('spendbook-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'spendbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,txns:S.txns,rules:S.rules,maps:S.maps,imports:S.imports}),'application/json');break;
+    case 'backup':download('spendbook-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'spendbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,txns:S.txns,rules:S.rules,maps:S.maps,imports:S.imports,own:S.own}),'application/json');break;
     case 'export-csv':download('spendbook-'+new Date().toISOString().slice(0,10)+'.csv',exportCsv(),'text/csv');break;
-    case 'erase':if(!arm('erase',b,'Tap again to erase everything'))break;S={v:1,accounts:[],txns:[],rules:[],maps:{},imports:[]};save();month=null;tab='overview';render();toast('All data erased');break;
+    case 'erase':if(!arm('erase',b,'Tap again to erase everything'))break;S={v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]}};save();month=null;tab='overview';render();toast('All data erased');break;
     case 'im-pw':{const pw=$('#im-pw').value;IM.step='busy';drawImport('Opening…');readPdf(pw).catch(err=>{IM.step='pick';drawImport('Could not read that PDF: '+(err.message||err))});break}
     case 'im-go':doImport();break;
+    case 'add-own':{const v=$('#own-v').value.trim();const d=v.replace(/\D/g,'');
+      const o=d.length>=4&&!/[a-z]{2}/i.test(v)?{accts:[d.slice(-4)]}:{names:[v.toLowerCase().replace(/[^a-z .']/g,' ').replace(/\./g,' ').replace(/\s+/g,' ').trim()].filter(x=>x.length>=3)};
+      if(!addOwn(o)){toast(v?'Already there, or not a name or number.':'Type your name or account number.');break}
+      const n=recategorise();save();render();toast('Added'+(n?' · '+n+' updated':''));break}
+    case 'del-own':{const k=b.dataset.kind,v=b.dataset.v;S.own[k]=S.own[k].filter(x=>x!==v);const n=recategorise();save();render();toast('Removed'+(n?' · '+n+' updated':''));break}
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#layer').innerHTML){closeSheet();render()}if(e.key==='Enter'&&e.target.id==='im-pw')document.querySelector('[data-act="im-pw"]').click()});

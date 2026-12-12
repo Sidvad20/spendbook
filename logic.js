@@ -391,10 +391,47 @@ const TRANSFER = /credit ?card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbi
 const INCOME = /salary|\bsal\b|\binterest\b|int\.? ?pd|int\.? credit|dividend|cashback|refund|reversal|reward/i;
 const rx = w => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
 const BUILT = BUILTIN.map(([cat, ws]) => [cat, ws.map(rx)]);
-// First match wins: your rules, then transfers between your own accounts, then the built-in list.
-function categorise(t, rules) {
+/* ---------- you ---------- */
+// The account holder's name and account number, read from the lines above a statement's table.
+const NOT_NAME = /\b(bank|statement|account|branch|limited|ltd|customer|period|page|ifsc|address|date|savings|current|india|summary|details|holder|nominee|joint)\b/i;
+function personName(v) {
+  const s = String(v || '').replace(/^(mr|mrs|ms|miss|dr|shri|smt)\.?\s+/i, '').replace(/\s+/g, ' ').trim();
+  if (!/^[a-z][a-z .']{4,60}$/i.test(s) || NOT_NAME.test(s)) return '';
+  const w = s.replace(/\./g, ' ').split(' ').filter(Boolean);
+  if (w.length < 2 || w.length > 5 || !w.some(x => x.length >= 3)) return '';
+  return w.join(' ').toLowerCase();
+}
+function findOwner(texts, fileName) {
+  const names = [], accts = [], add = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
+  texts = (texts || []).map(t => String(t == null ? '' : t).trim()).filter(Boolean);
+  for (const s of texts) {
+    const m = s.match(/(?:^|[^a-z])name\s*[:\-]+\s*([a-z .']+)/i);
+    if (m && !/(nominee|branch|bank|scheme|product|joint|father|mother|spouse|guardian)'?s?\s*name/i.test(s)) add(names, personName(m[1]));
+    const a = s.match(/(?:a\/?c|account)\s*(?:no|number|num)?\.?\s*[:\-]?\s*([x*\d][x*\d -]{4,}\d)/i);
+    if (a) add(accts, a[1].replace(/\D/g, '').slice(-4));
+  }
+  if (!names.length && texts.length) add(names, personName(texts[0]));
+  const f = String(fileName || '').match(/[x*]{2,}(\d{4})(?!\d)/i);
+  if (f) add(accts, f[1]);
+  return { names, accts: accts.filter(a => a.length === 4) };
+}
+// Money to or from an account ending in your digits, or a transfer to a payee whose name is part of yours.
+function isOwn(t, own) {
+  if (!own) return false;
+  const d = String(t.desc || '');
+  // A card number (digits, then a mask) or a card purchase is not an account, even when the last digits match.
+  if (!/\bpos\b|\becom\b|\bcard\b/i.test(d))
+    for (const a of own.accts || []) if (/^\d{4}$/.test(a) && new RegExp('(^|[^\\dx*])[x*]{2,}\\d*' + a + '(?!\\d)', 'i').test(d)) return true;
+  if (!/upi|imps|neft|rtgs|\bift\b|\btrf\b|transfer/i.test(d)) return false;
+  const m = String(t.merchant || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 1);
+  if (!m.length || !m.some(w => w.length >= 4)) return false;
+  return (own.names || []).some(n => { const nw = n.split(' '); return m.every(w => nw.includes(w)); });
+}
+// First match wins: your rules, then your own accounts, then other transfers, then the built-in list.
+function categorise(t, rules, own) {
   const s = (t.desc + ' ' + (t.merchant || '')).toLowerCase();
   for (const r of rules || []) if (r.match && s.includes(r.match.toLowerCase())) return { cat: r.cat, by: 'rule' };
+  if (isOwn(t, own)) return { cat: 'Transfers', by: 'own' };
   if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
   if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b/.test(s)) return { cat: 'Income', by: 'auto' };
   if (/^(td|rd)\b|term deposit|recurring deposit/.test(s.trim())) return { cat: 'Investments', by: 'auto' };
@@ -454,6 +491,6 @@ function parseCSV(textIn) {
 }
 
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
-  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2 };
+  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, personName, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2 };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -59,4 +59,13 @@ eq(SB.checkBalance(r3.txns).ok,3,'blocks balance');
 eq(['UPI/P2A/123456789012/XXX123456 /Top-up/AXIS BANK','ACH-CR-ACMEPOWERDIV10072026-NACH- 3194240','CreditCard Payment XX 1234 Ref#ABCDEF','TD TO For 123456789012'].map(d=>SB.merchantOf(d).name),['A/C 3456','Acmepower','Card payment','Term deposit'],'bank payee names');
 eq([cat('ACH-CR-ACME POWER LTD-NACH- 1','in'),cat('RD 1234567890'),cat('CreditCard Payment XX 1234')],['Income','Investments','Transfers'],'bank categories');
 eq([SB.parseAmount('.35').n,SB.parseAmount('Rs .5'),SB.parseAmount('1.')],[0.35,{n:0.5,suffix:'',minus:false},null],'leading-dot amounts');
+// Your own accounts
+const own=SB.findOwner(['MR. ASHA RAO KUMAR','Joint Holder:- -','Nominee Name: RAVI KUMAR','Customer ID: 12345','Statement of Account No: 912010012345678 for the period'],'Stmt_XXX5678_1.pdf');
+eq(own,{names:['asha rao kumar'],accts:['5678']},'find owner from header');
+eq(SB.findOwner(['Name: Asha Kumar','Account Number: 123456789'],'').accts,['6789'],'owner from spreadsheet rows');
+eq(SB.findOwner(['ACME BANK LTD','Customer Name : Asha Kumar','A/c No. XXXX4321'],'').names,['asha kumar'],'labelled owner name');
+const ow=(desc,merchant)=>SB.categorise({desc,dir:'out',merchant},[],own);
+eq([ow('POS 512345XXXXXX5678 FUEL','Fuel').by,ow('UPI/P2A/1/ABCD/x 123456XX5678','Abcd').by],['auto',''],'card numbers are not your account');
+eq([ow('UPI/P2A/123/ASHA/HDFC/x','Asha').by,ow('UPI/P2A/123/XXX345678 /Top-up/ACME','A/C 5678').by,ow('UPI/P2M/123/ASHA STORES/x','Asha Stores').by,ow('POS ASHA RAO','Asha Rao').by,
+ SB.categorise({desc:'UPI/P2A/1/ASHA/x',dir:'out',merchant:'Asha'},[{match:'asha',cat:'Rent'}],own).cat],['own','own','','','Rent'],'own transfers');
 console.log(fail?fail+' failed':'all unit tests pass');
