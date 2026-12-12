@@ -472,6 +472,204 @@ function monthTotals(txns, ym) {
   return { spent: r2(spent), income: r2(income), invested: r2(invested), uncat, cats, top };
 }
 
+/* ---------- budgets ---------- */
+// budgets: {category: monthly limit}, with '*' for the whole month. Near means 80% used, or on pace to pass the limit.
+const daysIn = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+function budgetStatus(totals, budgets, ym, asOf) {
+  const out = [], b = budgets || {};
+  const days = daysIn(ym), day = asOf && asOf.slice(0, 7) === ym ? +asOf.slice(8, 10) : days;
+  const spentOf = k => (k === '*' ? totals.spent : ((totals.cats.find(c => c.cat === k) || {}).amt || 0));
+  for (const k of Object.keys(b)) {
+    const limit = +b[k];
+    if (!(limit > 0)) continue;
+    const spent = r2(Math.max(0, spentOf(k))), pct = spent / limit;
+    const pace = day < days ? spent / day * days : spent;
+    const state = pct >= 1 ? 'over' : pct >= 0.8 || (day >= 7 && day < days && pace > limit * 1.05) ? 'near' : 'ok';
+    out.push({ cat: k, limit: r2(limit), spent, left: r2(limit - spent), pct: Math.round(pct * 100), state });
+  }
+  const rank = { over: 0, near: 1, ok: 2 };
+  return out.sort((a, c) => (a.cat === '*' ? -1 : c.cat === '*' ? 1 : rank[a.state] - rank[c.state] || c.pct - a.pct));
+}
+// A starting budget per category: the typical (median) month of the last few full months, rounded up to ₹500.
+function suggestBudgets(txns, ym, months) {
+  const per = {}, n = months || 3;
+  for (let i = 1; i <= n; i++) {
+    const T = monthTotals(txns, addMonth(ym, -i));
+    if (!T.spent) continue;
+    for (const c of T.cats) if (c.cat && c.amt > 0) (per[c.cat] = per[c.cat] || []).push(c.amt);
+  }
+  const res = {};
+  for (const k of Object.keys(per)) {
+    const v = per[k].concat(Array(Math.max(0, n - per[k].length)).fill(0)).sort((a, b) => a - b), mid = v[Math.floor(v.length / 2)];
+    if (mid >= 300) res[k] = Math.ceil(mid / 500) * 500;
+  }
+  return res;
+}
+
+/* ---------- recurring payments ---------- */
+const DAY = 864e5;
+const dnum = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY;
+const diso = n => new Date(n * DAY).toISOString().slice(0, 10);
+function addMonth(ym, k) { let y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + k; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + pad(m + 1); }
+const PERIODS = [['weekly', 7, 2], ['monthly', 30.4, 6], ['quarterly', 91, 12], ['yearly', 365, 20]];
+const median = a => { const s = a.slice().sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+const SUBS = /netflix|spotify|hotstar|prime|youtube|zee5|sonyliv|apple|google|icloud|microsoft|adobe|openai|chatgpt|linkedin|cult|gym|airtel|jio|vodafone|\bvi\b|act fibernet|broadband|tata play|dth/i;
+function kindOf(cat, s) {
+  if (cat === 'Rent') return 'Rent';
+  if (cat === 'EMI & loans' || /\bemi\b|loan/i.test(s)) return 'EMI';
+  if (cat === 'Investments') return /\bsip\b|mutual|groww|zerodha|kuvera|coin/i.test(s) ? 'SIP' : 'Saving';
+  if (cat === 'Entertainment' || SUBS.test(s)) return 'Subscription';
+  if (cat === 'Bills & utilities') return 'Bill';
+  return 'Recurring';
+}
+function nextDate(last, period, dom) {
+  if (period === 'monthly' || period === 'quarterly' || period === 'yearly') {
+    const k = period === 'monthly' ? 1 : period === 'quarterly' ? 3 : 12, ym = addMonth(last.slice(0, 7), k);
+    return ym + '-' + pad(Math.min(dom, daysIn(ym)));
+  }
+  return diso(dnum(last) + 7);
+}
+/* Payments to the same payee, for about the same amount, at a steady interval. Payees are grouped by key,
+   then by amount (within 15%), so a ₹199 Prime charge stands apart from other Amazon orders.
+   asOf is the newest date you have data for; anything that should have recurred well before it has stopped. */
+function detectRecurring(txns, asOf) {
+  const groups = {};
+  for (const t of txns) {
+    if (t.dir !== 'out' || t.cat === 'Transfers' || t.cat === 'Cash' || !(t.amt > 0)) continue;
+    const k = (t.mkey || t.merchant || '').toLowerCase().trim();
+    if (k) (groups[k] = groups[k] || []).push(t);
+  }
+  if (!asOf) asOf = txns.reduce((m, t) => (t.date > m ? t.date : m), '');
+  const found = [];
+  for (const k of Object.keys(groups)) {
+    const bySize = groups[k].slice().sort((a, b) => a.amt - b.amt), buckets = [];
+    for (const t of bySize) { const b = buckets[buckets.length - 1]; if (b && t.amt <= b[0].amt * 1.15) b.push(t); else buckets.push([t]); }
+    for (const b of buckets) {
+      // one payment per date; a payee paid twice on one day is not a schedule
+      const seen = new Set(), list = b.slice().sort((x, y) => x.date.localeCompare(y.date)).filter(t => !seen.has(t.date) && seen.add(t.date));
+      if (list.length < 2) continue;
+      const gaps = []; for (let i = 1; i < list.length; i++) gaps.push(dnum(list[i].date) - dnum(list[i - 1].date));
+      const g = median(gaps), P = PERIODS.find(([, d, tol]) => Math.abs(g - d) <= tol);
+      if (!P || gaps.some(x => Math.abs(x - P[1]) > P[2] + 2)) continue;
+      const amts = list.map(t => t.amt), amt = median(amts), steady = amts.every(a => Math.abs(a - amt) <= amt * 0.02);
+      const last = list[list.length - 1], s = (last.desc + ' ' + last.merchant).toLowerCase(), kind = kindOf(last.cat, s);
+      // Two payments are enough only for a steady amount that looks like a bill; otherwise ask for three.
+      // A payee of no known kind (a shop, a person) counts only at a fixed amount, so regular grocery runs are not mistaken for one.
+      if (kind === 'Recurring' && !steady) continue;
+      if (list.length < 3 && !(steady && (kind !== 'Recurring' || P[0] === 'monthly' && amt >= 1000))) continue;
+      if (P[0] === 'weekly' && list.length < 4) continue;
+      const dom = median(list.map(t => +t.date.slice(8, 10)));
+      const next = nextDate(last.date, P[0], Math.round(dom));
+      const active = dnum(asOf) - dnum(last.date) <= P[1] * 1.5 + 5;
+      const monthly = r2(amt * 30.4 / P[1]);
+      found.push({ key: k, name: last.merchant || k, cat: last.cat || '', kind, period: P[0], amt: r2(amt), steady, count: list.length,
+        last: last.date, next, active, monthly });
+    }
+  }
+  return found.sort((a, b) => (b.active - a.active) || a.next.localeCompare(b.next));
+}
+
+/* ---------- insights ---------- */
+// Spending up to a given day of the month, so a half-finished month is compared fairly.
+function spentUpTo(txns, ym, day) {
+  const cut = ym + '-' + pad(day);
+  return monthTotals(txns.filter(t => t.date.slice(0, 7) !== ym || t.date <= cut), ym);
+}
+// Short notes on the month: categories well above or below their usual, the total, the biggest spend.
+function insights(txns, ym, asOf) {
+  const out = [], day = asOf && asOf.slice(0, 7) === ym ? +asOf.slice(8, 10) : daysIn(ym), cur = spentUpTo(txns, ym, day);
+  if (!cur.spent && !cur.cats.length) return out;
+  const prev = [];
+  for (let i = 1; i <= 3; i++) {
+    const p = addMonth(ym, -i), T = spentUpTo(txns, p, Math.min(day, daysIn(p)));
+    if (txns.some(t => t.date.slice(0, 7) === p)) prev.push(T);
+  }
+  const partial = day < daysIn(ym);
+  const fmt = n => '₹' + Math.round(n).toLocaleString('en-IN');
+  if (prev.length) {
+    const usual = median(prev.map(T => T.spent)), cats = {};
+    prev.forEach(T => T.cats.forEach(c => { if (c.cat) (cats[c.cat] = cats[c.cat] || []).push(c.amt); }));
+    const moves = [];
+    const allCats = new Set(Object.keys(cats).concat(cur.cats.map(c => c.cat).filter(Boolean)));
+    for (const k of allCats) {
+      const now = Math.max(0, (cur.cats.find(c => c.cat === k) || {}).amt || 0);
+      const v = (cats[k] || []).concat(Array(prev.length - (cats[k] || []).length).fill(0)), was = median(v);
+      const diff = now - was;
+      if (Math.abs(diff) < Math.max(500, usual * 0.04)) continue;
+      if (was > 0 && Math.abs(diff) / was < 0.25) continue;
+      if (partial && now <= 0) continue; // not paid yet this month is not a saving
+      moves.push({ k, now, was, diff });
+    }
+    moves.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+    for (const m of moves.slice(0, 2)) {
+      const pct = m.was > 0 ? Math.round(Math.abs(m.diff) / m.was * 100) : 0;
+      if (m.was <= 0) out.push({ tone: 'up', cat: m.k, text: m.k + ' is new this month: ' + fmt(m.now) });
+      else if (m.diff > 0) out.push({ tone: 'up', cat: m.k, text: m.k + ' is up ' + pct + '% on your usual' + (partial ? ' so far' : '') });
+      else out.push({ tone: 'down', cat: m.k, text: m.k + ' is down ' + pct + '% on your usual' + (partial ? ' so far' : '') });
+    }
+    if (usual > 0) {
+      const d = Math.round((cur.spent - usual) / usual * 100);
+      if (Math.abs(d) >= 10) out.push({ tone: d > 0 ? 'up' : 'down', text: 'Spending is ' + (d > 0 ? 'up ' : 'down ') + Math.abs(d) + '% on a usual month' + (partial ? ' at this point' : '') });
+      else out.push({ tone: 'flat', text: 'Spending is in line with a usual month' + (partial ? ' so far' : '') });
+    }
+  }
+  let big = null;
+  for (const t of txns) if (t.date.slice(0, 7) === ym && t.date.slice(8, 10) <= pad(day) && t.dir === 'out' && t.cat && !NOT_SPEND.has(t.cat) && (!big || t.amt > big.amt)) big = t;
+  if (big && cur.spent > 0 && big.amt >= cur.spent * 0.15) out.push({ tone: 'flat', text: 'Biggest spend: ' + fmt(big.amt) + ' at ' + (big.merchant || 'one payee') });
+  return out.slice(0, 3);
+}
+
+/* ---------- encrypted backup ---------- */
+// AES-GCM with a key from your passphrase (PBKDF2, SHA-256). Without the passphrase the file cannot be read.
+const subtle = () => (root.crypto && root.crypto.subtle) || (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle);
+const b64 = u => { let s = ''; u = new Uint8Array(u); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function keyFrom(pass, salt, iter) {
+  const base = await subtle().importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return subtle().deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptBackup(obj, pass, iter) {
+  const salt = root.crypto.getRandomValues(new Uint8Array(16)), iv = root.crypto.getRandomValues(new Uint8Array(12)), it = iter || 250000;
+  const key = await keyFrom(pass, salt, it);
+  const data = await subtle().encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  return { app: 'spendbook', enc: 'aes-256-gcm', kdf: 'pbkdf2-sha256', iter: it, salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+async function decryptBackup(file, pass) {
+  const key = await keyFrom(pass, unb64(file.salt), file.iter);
+  try { return JSON.parse(new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(file.iv) }, key, unb64(file.data)))); }
+  catch (e) { throw new Error('wrong passphrase'); }
+}
+
+/* ---------- merging two copies (sync) ---------- */
+/* Lists are joined by id. Anything deleted on either side stays deleted (gone holds the ids).
+   Where both copies hold the same item, or a single setting, the copy changed most recently wins. */
+function mergeData(a, b) {
+  const newer = (b.changedAt || 0) > (a.changedAt || 0) ? b : a, older = newer === a ? b : a;
+  const gone = Array.from(new Set([].concat(a.gone || [], b.gone || [])));
+  const goneSet = new Set(gone);
+  const join = key => {
+    const m = new Map();
+    for (const x of older[key] || []) if (x && x.id && !goneSet.has(x.id)) m.set(x.id, x);
+    for (const x of newer[key] || []) if (x && x.id && !goneSet.has(x.id)) m.set(x.id, x);
+    return Array.from(m.values());
+  };
+  const uniq = arr => Array.from(new Set(arr));
+  const accounts = join('accounts'), accIds = new Set(accounts.map(x => x.id));
+  const txns = join('txns').filter(t => accIds.has(t.acc));
+  // a rule for the same words keeps only the newest copy's version
+  const rules = []; for (const r of [].concat(newer.rules || [], older.rules || [])) if (r && r.id && !goneSet.has(r.id) && !rules.some(x => x.match === r.match)) rules.push(r);
+  return {
+    v: 1, accounts, txns, rules,
+    imports: join('imports'),
+    maps: Object.assign({}, older.maps || {}, newer.maps || {}),
+    own: { names: uniq([].concat((newer.own || {}).names || [], (older.own || {}).names || [])), accts: uniq([].concat((newer.own || {}).accts || [], (older.own || {}).accts || [])) },
+    budgets: Object.assign({}, newer.budgets || older.budgets || {}),
+    hiddenRec: uniq([].concat(newer.hiddenRec || [], older.hiddenRec || [])),
+    gone: gone.slice(-5000),
+    changedAt: Math.max(a.changedAt || 0, b.changedAt || 0)
+  };
+}
+
 /* ---------- CSV ---------- */
 function parseCSV(textIn) {
   const t = String(textIn).replace(/^﻿/, '');
@@ -491,6 +689,7 @@ function parseCSV(textIn) {
 }
 
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
-  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, personName, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2 };
+  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, personName, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2,
+  budgetStatus, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);
