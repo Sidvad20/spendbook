@@ -250,7 +250,7 @@ function txRow(t){
 function listHtml(){
   const L=filtered();
   if(!L.length)return '<p class="sub plain">Nothing matches.</p>';
-  const out=L.filter(t=>t.dir==='out'&&t.cat!=='Transfers').reduce((s,t)=>s+t.amt,0),inn=L.filter(t=>t.dir==='in'&&t.cat!=='Transfers').reduce((s,t)=>s+t.amt,0);
+  const keep=t=>t.cat!=='Transfers'||F.cat==='Transfers',out=L.filter(t=>t.dir==='out'&&keep(t)).reduce((s,t)=>s+t.amt,0),inn=L.filter(t=>t.dir==='in'&&keep(t)).reduce((s,t)=>s+t.amt,0);
   let h='<p class="sub plain">'+L.length+' transaction'+(L.length===1?'':'s')+' · out '+inr(out)+' · in '+inr(inn)+(F.cat!=='Transfers'?' · transfers left out':'')+'</p>';
   let day='',buf='';
   const flush=()=>{if(buf)h+='<div class="dayh">'+fmtDate(day)+'</div><div class="card" style="padding:0 18px">'+buf+'</div>'};
@@ -285,7 +285,7 @@ function setCat(t,cat){
   const key=t.mkey||'';
   const box=$('#tx-rule');
   if(!cat||!key||S.rules.some(r=>r.match===key&&r.cat===cat)){box.innerHTML='<p class="sub ok">Saved.</p>';render();return}
-  const others=S.txns.filter(x=>x!==t&&x.by!=='user'&&(x.desc+' '+x.merchant).toLowerCase().includes(key)).length;
+  const others=S.txns.filter(x=>x!==t&&x.by!=='user'&&SB.ruleMatches({match:key},x.desc+' '+x.merchant)).length;
   box.innerHTML='<div class="card" style="background:var(--card2)"><p style="margin:0 0 10px">Always put <b>'+esc(key)+'</b> in <b>'+esc(cat)+'</b>?'+(others?' This also updates '+others+' other transaction'+(others===1?'':'s')+'.':'')+'</p>'+
     '<div class="row2"><button class="btn pri" type="button" data-act="rule-yes" data-key="'+esc(key)+'" data-cat="'+esc(cat)+'">Make a rule</button><button class="btn" type="button" data-act="close">Just this one</button></div></div>';
   render();
@@ -549,10 +549,10 @@ async function startRead(file){
     const buf=await file.arrayBuffer();IM.buf=buf;
     const name=file.name.toLowerCase(),head=new Uint8Array(buf.slice(0,5));
     const isPdf=head[0]===0x25&&head[1]===0x50&&head[2]===0x44&&head[3]===0x46;
-    if(isPdf)return readPdf('');
-    if(/\.(xlsx?|xlsm)$/.test(name)||(head[0]===0x50&&head[1]===0x4b)||(head[0]===0xd0&&head[1]===0xcf))return readExcel(buf);
+    if(isPdf)return await readPdf('');
+    if(/\.(xlsx?|xlsm)$/.test(name)||(head[0]===0x50&&head[1]===0x4b)||(head[0]===0xd0&&head[1]===0xcf))return await readExcel(buf);
     const text=new TextDecoder().decode(buf);
-    if(/^\s*<(html|table|!doctype)/i.test(text))return readExcel(buf);
+    if(/^\s*<(html|table|!doctype)/i.test(text))return await readExcel(buf);
     tableSource(SB.parseCSV(text));
   }catch(e){IM.step='pick';drawImport('Could not read that file: '+(e.message||e))}
 }
@@ -632,6 +632,7 @@ function drawReview(){
   const lines=[];
   lines.push('<b>'+T.length+'</b> transaction'+(T.length===1?'':'s')+' found'+(T.length?' · '+fmtDate(T.reduce((m,t)=>t.date<m?t.date:m,T[0].date))+' to '+fmtDate(T.reduce((m,t)=>t.date>m?t.date:m,T[0].date)):''));
   if(IM.bal.has)lines.push(IM.bal.bad?'<span class="warn">⚠ '+IM.bal.bad+' row'+(IM.bal.bad===1?' does':'s do')+' not match the running balance. Check the marked rows or the column choices.</span>':'<span class="ok">✓ Every row matches the running balance.</span>');
+  if(IM.bal.guessed)lines.push('<span class="warn">⚠ '+IM.bal.guessed+' row'+(IM.bal.guessed===1?' does':'s do')+' not say whether money went in or out, so '+(IM.bal.guessed===1?'it is':'they are')+' counted as money out.'+(IM.src.type==='table'?' Check how the amount column works below.':' Change any that were money in after importing.')+'</span>');
   else lines.push('<span class="sub">No balance column, so the rows cannot be checked against it.</span>');
   if(IM.dups)lines.push(IM.dups+' already imported, skipped.');
   if(IM.skipped)lines.push(IM.skipped+' dated row'+(IM.skipped===1?'':'s')+' without an amount ignored.');
@@ -639,7 +640,7 @@ function drawReview(){
   h+='<div class="card" style="background:var(--card2);display:grid;gap:4px">'+lines.map(l=>'<div>'+l+'</div>').join('')+'</div>';
   if(IM.src.type==='table'){
     const opts=sel=>'<option value="-1">Not in this file</option>'+IM.src.header.map((c,i)=>'<option value="'+i+'"'+(sel===i?' selected':'')+'>'+esc(c||('Column '+(i+1)))+'</option>').join('');
-    const needs=IM.map.date<0||(IM.map.debit<0&&IM.map.credit<0&&IM.map.amount<0)||!T.length;
+    const needs=IM.map.date<0||(IM.map.debit<0&&IM.map.credit<0&&IM.map.amount<0)||!T.length||!!IM.bal.guessed;
     const single=IM.map.debit<0&&IM.map.credit<0&&IM.map.amount>=0;
     h+='<details class="card"'+(needs?' open':'')+'><summary>Columns'+(needs?' (choose the date and amount columns)':'')+'</summary><div class="map" style="margin-top:10px">'+
       SB.ROLES.map(r=>'<label class="fld">'+ROLE_LABEL[r]+'<select data-role="'+r+'">'+opts(IM.map[r])+'</select></label>').join('')+'</div>'+
