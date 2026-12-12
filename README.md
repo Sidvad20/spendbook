@@ -12,6 +12,6 @@ Sync keeps phones in step through a hidden app folder in your own Google Drive (
 
 1. In Google Cloud Console, create a project, enable the Google Drive API, and set up the OAuth consent screen (External; add yourself as a test user).
 2. Create credentials, OAuth client ID, type Web application. Add `https://sidvad20.github.io` under Authorized JavaScript origins.
-3. Paste the client ID in Spendbook under More, Sync with Google Drive, or set `DEFAULT_CLIENT_ID` in `index.html`.
+3. The client ID for sidvad20.github.io is built in (`DEFAULT_CLIENT_ID` in `index.html`). A different one can be entered under More, Sync with Google Drive, Google client ID.
 
 The same client ID can serve other apps on the same origin; each app uses its own file name in the shared app folder.

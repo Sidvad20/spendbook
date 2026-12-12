@@ -431,8 +431,8 @@ function applyRestore(j){
    your other files. Other apps signed in with the same Google client ID share the folder, so the file name
    carries the app's name. Merging keeps both phones' transactions; deletions on either phone stick. */
 const SYNC_KEY='spendbook.sync',SYNC_FILE='spendbook-sync.v1.json',SCOPE='https://www.googleapis.com/auth/drive.appdata';
-// Paste your OAuth client ID here to set it for everyone who opens this copy, or enter it in More > Sync.
-const DEFAULT_CLIENT_ID='';
+// The OAuth client ID for sidvad20.github.io (public by design). A different one can be entered in More > Sync.
+const DEFAULT_CLIENT_ID='283744290913-npehet1rs64kjr8o82q0ektgvb58tk0s.apps.googleusercontent.com';
 let Y=Object.assign({clientId:DEFAULT_CLIENT_ID,pass:'',on:false,at:0,err:''},(()=>{try{return JSON.parse(localStorage.getItem(SYNC_KEY))||{}}catch(e){return {}}})());
 if(!Y.clientId&&DEFAULT_CLIENT_ID)Y.clientId=DEFAULT_CLIENT_ID;
 const saveSync=()=>{try{localStorage.setItem(SYNC_KEY,JSON.stringify(Y))}catch(e){}};
@@ -498,8 +498,8 @@ function syncCard(){
   let h='<div class="card"><h2 class="t">Sync with Google Drive</h2>';
   if(!Y.on){
     h+='<p class="sub" style="margin-bottom:10px">Keeps your phones in step through a hidden Spendbook folder in your own Google Drive, locked with a passphrase. Spendbook cannot see your other Drive files.</p>'+
-      '<label class="fld">Google OAuth client ID<input id="sy-id" value="'+esc(Y.clientId)+'" placeholder="…apps.googleusercontent.com" autocapitalize="off" autocomplete="off"></label>'+
-      '<label class="fld" style="margin-top:8px">Sync passphrase: the same on every phone, remembered on this one<input id="sy-p" type="password" autocomplete="new-password" autocapitalize="off"></label>'+
+      '<label class="fld">Sync passphrase: the same on every phone, remembered on this one<input id="sy-p" type="password" autocomplete="new-password" autocapitalize="off"></label>'+
+      '<details style="margin-top:8px"'+(DEFAULT_CLIENT_ID?'':' open')+'><summary class="sub">Google client ID</summary><input id="sy-id" style="width:100%;margin-top:6px" aria-label="Google OAuth client ID" value="'+esc(Y.clientId||DEFAULT_CLIENT_ID)+'" placeholder="…apps.googleusercontent.com" autocapitalize="off" autocomplete="off"></details>'+
       '<p class="err" id="sy-err">'+esc(Y.err)+'</p><button class="btn pri wide" type="button" data-act="sync-start" style="margin-top:6px">Connect Google Drive</button>';
   }else{
     h+='<div class="line"><span>Connected<span class="sub">'+(Y.at?'Last synced '+fmtDate(new Date(Y.at).toISOString().slice(0,10))+' '+new Date(Y.at).toTimeString().slice(0,5):'Not synced yet')+'</span></span><button class="btn sm pri" type="button" data-act="sync-now">Sync now</button></div>'+
