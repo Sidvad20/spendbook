@@ -50,6 +50,7 @@ function parseAmount(v) {
   if (/^\(.*\)$/.test(s)) { minus = true; s = s.slice(1, -1); }
   if (/^-/.test(s)) { minus = true; s = s.slice(1); } else if (/-$/.test(s)) { minus = true; s = s.slice(0, -1); } else if (/^\+/.test(s)) s = s.slice(1);
   s = s.replace(/^(rs\.?|inr|₹)\s*/i, '').replace(/[,\s]/g, '');
+  if (/^\.\d{1,2}$/.test(s)) s = "0" + s; // ".35" is 35 paise
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
   return { n: parseFloat(s), suffix, minus };
 }
@@ -212,20 +213,62 @@ function pdfTable(pages) {
     let start = 0;
     if (h) { cols = h.cells; header = h.cells.map(c => c.s); start = h.end + 1; }
     if (!cols) continue;
-    const gaps = []; for (let i = start + 1; i < lines.length; i++) gaps.push(lines[i - 1].y - lines[i].y);
-    gaps.sort((a, b) => a - b);
-    const typical = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 14;
     let ended = false;
+    const pg = [], wide = widen(cols, lines.slice(start));
     for (let i = start; i < lines.length; i++) {
       const L = lines[i], joined = L.cells.map(c => c.s).join(' ');
       if (FOOTER.test(joined)) { if (/statement summary|end of statement/i.test(joined)) ended = true; continue; }
       if (ended) continue;
-      const row = assign(L.cells, cols);
-      row.brk = i === start || (lines[i - 1].y - L.y) > 2.4 * typical;
-      rows.push(row);
+      const row = assign(L.cells, wide);
+      row.y = L.y;
+      pg.push(row);
     }
+    rows.push(...blockRows(pg, mapHeader(header)));
   }
   return header ? { header, rows } : null;
+}
+/* Numbers are usually right-aligned under a narrow header, so a short one (a balance under 100) can miss
+   its header entirely. Stretch each column over the cells that overlap it alone, never into a neighbour. */
+function widen(cols, lines) {
+  const w = cols.map(c => ({ x0: c.x0, x1: c.x1 }));
+  for (const L of lines) for (const c of L.cells) {
+    const hit = cols.map((h, i) => (Math.min(c.x1, h.x1) - Math.max(c.x0, h.x0) > 0 ? i : -1)).filter(i => i >= 0);
+    if (hit.length !== 1) continue;
+    const k = hit[0], lo = k ? cols[k - 1].x1 : -Infinity, hi = k < cols.length - 1 ? cols[k + 1].x0 : Infinity;
+    w[k].x0 = Math.max(lo, Math.min(w[k].x0, c.x0)); w[k].x1 = Math.min(hi, Math.max(w[k].x1, c.x1));
+  }
+  return w;
+}
+// A wide gap ends a row's block, a narrow one continues it.
+function markBreaks(pg) {
+  const gaps = []; for (let i = 1; i < pg.length; i++) gaps.push(pg[i - 1].y - pg[i].y);
+  const typical = gaps.length ? gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : 14;
+  pg.forEach((r, i) => (r.brk = i === 0 || pg[i - 1].y - r.y > 2.4 * typical));
+  return pg;
+}
+/* Many statements wrap a long description over several lines and print the date on any one of them
+   (SBI puts it on the last). When rows are spaced wider apart than wrapped lines, each block of lines
+   is one transaction, wherever its date sits. Otherwise lines after a dated line continue it. */
+function blockRows(pg, map) {
+  if (pg.length < 3 || map.date < 0) return markBreaks(pg);
+  const gaps = []; for (let i = 1; i < pg.length; i++) gaps.push(pg[i - 1].y - pg[i].y);
+  const tight = gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length * 0.2)], cut = tight * 1.25;
+  const blocks = []; let cur = [pg[0]];
+  for (let i = 1; i < pg.length; i++) { if (gaps[i - 1] > cut) { blocks.push(cur); cur = []; } cur.push(pg[i]); }
+  blocks.push(cur);
+  const isDated = r => !!parseDate(r[map.date]);
+  const counts = blocks.map(b => b.filter(isDated).length);
+  const withDate = counts.filter(n => n > 0).length, single = counts.filter(n => n === 1).length;
+  if (!blocks.some(b => b.length > 1) || withDate < 2 || single < 0.85 * withDate) return markBreaks(pg);
+  const own = ['date', 'debit', 'credit', 'amount', 'drcr', 'balance'].map(k => map[k]).filter(i => i >= 0);
+  const out = [];
+  blocks.forEach((b, n) => {
+    if (counts[n] !== 1) { markBreaks(b).forEach(r => out.push(r)); return; }
+    const d = b.find(isDated), row = d.map((v, k) => own.includes(k) ? v : b.map(r => r[k]).filter(Boolean).join(' '));
+    row.brk = true;
+    out.push(row);
+  });
+  return out;
 }
 // Statements with no heading row: a date at the start, amounts with two decimals at the end.
 const TAIL_AMT = /\s+(-?[\d,]+\.\d{2})\s*(cr|dr)?\.?$/i;
@@ -300,12 +343,18 @@ function merchantOf(desc) {
   const s = String(desc || '');
   if (/(^|[^a-z])(nwd|atw|atm|cash wdl|cash withdrawal)([^a-z]|$)/i.test(s)) return { name: 'ATM cash', key: 'atm' };
   if (/^(int\.?|interest)\b/i.test(s.trim())) return { name: 'Bank interest', key: 'interest' };
-  if (/payment received|thank you for (your )?payment|^payment - thank you/i.test(s)) return { name: 'Card payment', key: 'payment received' };
+  if (/payment received|thank you for (your )?payment|^payment - thank you|credit ?card (payment|pymt|bill)/i.test(s)) return { name: 'Card payment', key: 'payment received' };
+  if (/^(td|rd)\b|term deposit|recurring deposit/i.test(s.trim())) { const rd = /^rd\b|recurring/i.test(s.trim()); return { name: rd ? 'Recurring deposit' : 'Term deposit', key: rd ? 'rd' : 'td' }; }
+  // ECS/NACH credits and debits: ACH-CR-COMPANY NAME-NACH-ref
+  const ach = s.match(/^ach[- ](?:cr|dr)[- ](.+?)[- ]+nach\b/i);
+  if (ach) { const n = ach[1].replace(/\d+/g, ' ').replace(/\b(int|fnl|final|spl|interim)?div(idend)?\b/gi, ' ').replace(/([a-z]{4,})div\b/gi, '$1').replace(/\s+/g, ' ').trim(); if (/[a-z]{3}/i.test(n)) return { name: tc(n.toLowerCase()), key: 'ach ' + n.toLowerCase() }; }
   const vpaM = s.match(/[\w.]{2,}@[a-z]{2,}/i), vpa = vpaM ? vpaM[0].toLowerCase() : '';
   const toks = s.split(/upi/i.test(s) || (s.match(/-/g) || []).length > 2 ? /[\/|:\-]+/ : /[\/|:]+|\s-\s/).map(t => t.trim()).filter(Boolean);
   let name = '';
+  const upi = /upi/i.test(s);
   for (const t of toks) {
     if (t.includes('@')) continue;
+    if (upi && /^[x*]{2,}\d{3,}$/i.test(t)) { name = 'a/c ' + t.slice(-4); break; }
     const w = t.toLowerCase().replace(/[^a-z0-9&.' ]/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\b[x*]{2,}\d*\b/g, ' ').replace(/\s+/g, ' ').trim();
     if (!w || w.length < 3 || !/[a-z]{3}/.test(w) || BANKCODE.test(w.replace(/\s/g, ''))) continue;
     const words = w.split(' ').filter(x => x.length > 1 && !STOP.has(x) && !/^\d/.test(x) && !/\d{3,}/.test(x));
@@ -313,6 +362,7 @@ function merchantOf(desc) {
     name = words.slice(0, 4).join(' ');
     break;
   }
+  if (!name && upi) { const d = toks.slice(3).find(t => /^\d{8,}$/.test(t)); if (d) name = 'payee ' + d.slice(-4); }
   if (!name && vpa) { const local = vpa.split('@')[0]; name = /^\d+$/.test(local) ? local : local.replace(/[._\-]?\d{4,}$/, '').replace(/[._\-]/g, ' '); }
   return { name: tc(name || s.slice(0, 30)).trim(), key: vpa || name.toLowerCase().trim() };
 }
@@ -337,7 +387,7 @@ const BUILTIN = [
   ['Cash', ['atm', 'cash wdl', 'cash withdrawal', 'atw', 'nwd', 'cash wd']],
   ['Fees & charges', ['charges', 'chgs', 'chg', 'gst', 'annual fee', 'penalty', 'late fee', 'sms alert', 'service charge', 'finance charge', 'interest charged', 'markup fee', 'surcharge']]
 ];
-const TRANSFER = /credit card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbill|\bcred\b|cred club|payment received|thank you for (your )?payment|bbps payment received|autopay|auto debit.*card|\bto self\b|\bself transfer\b|own account|sweep (in|out)/i;
+const TRANSFER = /credit ?card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbill|\bcred\b|cred club|payment received|thank you for (your )?payment|bbps payment received|autopay|auto debit.*card|\bto self\b|\bself transfer\b|own account|sweep (in|out)/i;
 const INCOME = /salary|\bsal\b|\binterest\b|int\.? ?pd|int\.? credit|dividend|cashback|refund|reversal|reward/i;
 const rx = w => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
 const BUILT = BUILTIN.map(([cat, ws]) => [cat, ws.map(rx)]);
@@ -346,7 +396,8 @@ function categorise(t, rules) {
   const s = (t.desc + ' ' + (t.merchant || '')).toLowerCase();
   for (const r of rules || []) if (r.match && s.includes(r.match.toLowerCase())) return { cat: r.cat, by: 'rule' };
   if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
-  if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend/.test(s)) return { cat: 'Income', by: 'auto' };
+  if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b/.test(s)) return { cat: 'Income', by: 'auto' };
+  if (/^(td|rd)\b|term deposit|recurring deposit/.test(s.trim())) return { cat: 'Investments', by: 'auto' };
   for (const [cat, res] of BUILT) if (res.some(re => re.test(s))) return { cat, by: 'auto' };
   if (t.dir === 'in' && INCOME.test(s)) return { cat: 'Income', by: 'auto' };
   return { cat: '', by: '' };

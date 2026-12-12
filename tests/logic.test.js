@@ -46,4 +46,17 @@ const pr=SB.rowsToTxns(tbl.rows,SB.mapHeader(tbl.header),'auto');
 eq(pr.txns.map(t=>[t.date,t.desc,t.amt,t.dir]),[['2026-12-01','UPI-SWIGGY-SWIGGY@YBL- 412345678901',350,'out'],['2026-12-02','SALARY ACME',50000,'in']],'pdf rows');
 const loose=SB.pdfLooseLines([SB.groupLines([it('15 Nov 2026',40,700),it('AMAZON PAY',120,700),it('1,299.00',400,700,40),it('16 Nov 2026',40,680),it('PAYMENT RECEIVED',120,680),it('5,000.00 Cr',400,680,50)])],'card');
 eq(loose.map(t=>[t.date,t.desc,t.amt,t.dir]),[['2026-11-15','AMAZON PAY',1299,'out'],['2026-11-16','PAYMENT RECEIVED',5000,'in']],'loose card lines');
+// Description wraps above and below the dated line (rows 13 apart, wrapped lines 9 apart); a short right-aligned balance misses its header
+const p2=[it('Txn Date',40,700),it('Particulars',200,700),it('Debit',340,700),it('Credit',400,700),it('Balance',475,700,30),it('Br',540,700,15),
+ it('Opening Balance',200,687),it('1,000.00',492,687,38),
+ it('UPI/DR/111122223333/',132,674),it('01-12-2026',40,665),it('TEA STALL /SBIN/x',132,665),it('950.00',354,665,22),it('50.00',511,665,20),it('0001',540,665,15),it('tea@okaxis',132,656),
+ it('UPI/CR/444455556666/',132,643),it('02-12-2026',40,634),it('A FRIEND /HDFC',132,634),it('100.00',408,634,22),it('150.00',506,634,25),it('0001',540,634,15),
+ it('02-12-2026',40,621),it('ACH-CR-ACME POWER LTD-NACH- 123456',132,621),it('10.00',408,621,20),it('160.00',506,621,25),it('0001',540,621,15),
+ it('03-12-2026',40,608),it('RD 1234567890',132,608),it('60.00',354,608,22),it('100.00',506,608,25),it('0001',540,608,15)];
+const t3=SB.pdfTable([SB.groupLines(p2)]),r3=SB.rowsToTxns(t3.rows,SB.mapHeader(t3.header),'auto');
+eq(r3.txns.map(t=>[t.date,t.desc,t.amt,t.bal]),[['2026-12-01','UPI/DR/111122223333/ TEA STALL /SBIN/x tea@okaxis',950,50],['2026-12-02','UPI/CR/444455556666/ A FRIEND /HDFC',100,150],['2026-12-02','ACH-CR-ACME POWER LTD-NACH- 123456',10,160],['2026-12-03','RD 1234567890',60,100]],'pdf blocks with date on any line');
+eq(SB.checkBalance(r3.txns).ok,3,'blocks balance');
+eq(['UPI/P2A/123456789012/XXX123456 /Top-up/AXIS BANK','ACH-CR-ACMEPOWERDIV10072026-NACH- 3194240','CreditCard Payment XX 1234 Ref#ABCDEF','TD TO For 123456789012'].map(d=>SB.merchantOf(d).name),['A/C 3456','Acmepower','Card payment','Term deposit'],'bank payee names');
+eq([cat('ACH-CR-ACME POWER LTD-NACH- 1','in'),cat('RD 1234567890'),cat('CreditCard Payment XX 1234')],['Income','Investments','Transfers'],'bank categories');
+eq([SB.parseAmount('.35').n,SB.parseAmount('Rs .5'),SB.parseAmount('1.')],[0.35,{n:0.5,suffix:'',minus:false},null],'leading-dot amounts');
 console.log(fail?fail+' failed':'all unit tests pass');
