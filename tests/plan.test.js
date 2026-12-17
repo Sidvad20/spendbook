@@ -13,6 +13,15 @@ eq(SB.budgetStatus({spent:500,cats:[{cat:'Fuel',amt:500}]},{Fuel:4000,Rent:0},'2
 const hist=[tx('2026-08-05',4200,'Swiggy','Food & dining'),tx('2026-09-05',5100,'Swiggy','Food & dining'),tx('2026-10-05',4800,'Swiggy','Food & dining'),tx('2026-10-06',200,'Tea','Food & dining'),tx('2026-09-09',250,'Bus','Transport')];
 eq(SB.suggestBudgets(hist,'2026-11'),{'Food & dining':5000},'suggested budgets');
 
+// rent paid in full is not a warning; a budget only goes red once it is passed
+eq(SB.budgetStatus({spent:22000,cats:[{cat:'Rent',amt:22000}]},{Rent:22000},'2026-12','2026-12-16')[0].state,'ok','fixed payment paid in full');
+eq(SB.budgetStatus({spent:4000,cats:[{cat:'Fuel',amt:4000}]},{Fuel:4000},'2026-12','2026-12-31')[0].state,'near','used exactly is near, not over');
+eq(SB.budgetNotes(SB.budgetStatus({spent:9000,cats:[{cat:'Groceries',amt:5858},{cat:'Transport',amt:1300},{cat:'Fuel',amt:900}]},{Groceries:4000,Transport:1500,Fuel:1000},'2026-12','2026-12-16')).map(n=>n.text),
+ ['Groceries is ₹1,858 over budget','Fuel has used 90% of its budget','Transport has used 87% of its budget'],'budget notes');
+// a category seen in earlier months is not "new", even if none was spent by this day before
+{const X=[tx('2026-09-20',800,'Uber','Transport'),tx('2026-08-03',3000,'Shop','Shopping'),tx('2026-09-03',3000,'Shop','Shopping'),tx('2026-10-03',3000,'Shop','Shopping'),tx('2026-11-03',3000,'Shop','Shopping'),tx('2026-11-05',1300,'Uber','Transport')];
+ eq(SB.insights(X,'2026-11','2026-11-10')[0].text,'Transport is ₹1,300 so far, more than usual by now','not new if seen before');}
+
 // recurring
 const L=[];
 ['2026-07-03','2026-08-03','2026-09-02','2026-10-03','2026-11-03'].forEach(d=>L.push(tx(d,649,'Netflix','Entertainment')));
