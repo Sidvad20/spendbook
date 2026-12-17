@@ -109,8 +109,9 @@ input:focus,select:focus{outline:none;border-color:var(--faint);background-color
 .notes li{display:flex;gap:12px;align-items:center;font-size:14px;line-height:1.4}
 .notes .ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--card2);color:var(--mute)}
 .notes .ic svg.i{width:15px;height:15px;stroke-width:2}
-.notes li:not(.up):not(.down) .ic svg.i{stroke-width:6}
-.notes li.up .ic{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.notes li:not(.up):not(.down):not(.near):not(.over) .ic svg.i{stroke-width:6}
+.notes li.up .ic,.notes li.near .ic{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.notes li.over .ic{color:var(--bad);background:color-mix(in srgb,var(--bad) 13%,transparent)}
 .notes li.down .ic{color:var(--good);background:color-mix(in srgb,var(--good) 13%,transparent)}
 .todo{padding:2px 18px}
 .nudge{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border-radius:0;padding:12px 0;min-height:0;font-size:14px;font-weight:500}
@@ -186,6 +187,7 @@ details[open]>summary::after{content:' ⌄'}
 .date b{font-size:14px;font-weight:650}
 .date small{font-size:9px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
 .check{display:flex;gap:10px;align-items:center;font-size:14px}
+.dupr{align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}.dupr small{color:var(--mute)}.dupr input{margin-top:3px}
 .check input{min-height:0;width:20px;height:20px;accent-color:var(--ink);flex:none}
 .budget{display:grid;grid-template-columns:1fr 112px auto;gap:6px 8px;align-items:center;padding:10px 0}
 .budget+.budget{border-top:1px solid var(--line)}
@@ -234,7 +236,9 @@ const SPEND_CATS=SB.CATS.filter(c=>!SB.NOT_SPEND.has(c));
 /* ---------- data ---------- */
 const blank=()=>({v:1,accounts:[],txns:[],rules:[],maps:{},imports:[],own:{names:[],accts:[]},ownLog:{},budgets:{},hiddenRec:[],backup:null,changedAt:0,gone:[]});
 let S=blank();
-function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign(blank(),p)}catch(e){}remember()}
+function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.isArray(p.txns))S=Object.assign(blank(),p)}catch(e){}tidyNames();remember()}
+// Payee names lost their city and web address (NETFLIX.COM MUMBAI is Netflix). Names saved before that are redone once.
+function tidyNames(){if((S.nv||0)>=2)return;for(const t of S.txns)if(!t.manual){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key}S.nv=2}
 /* Every item carries u, the time it last changed, so sync keeps the latest edit of each one. Rather than stamp it
    wherever something is edited, save() compares each item with how it looked at the last save. */
 const LISTS=['txns','rules','accounts','imports'];
@@ -248,6 +252,11 @@ function save(){
   catch(e){toast('Could not save on this phone. Make a backup from More.');return false}
 }
 const acct=id=>S.accounts.find(a=>a.id===id);
+const KINDS=[['bank','Bank account'],['debit','Debit card'],['card','Credit card'],['cash','Cash']];
+const kindName=k=>(KINDS.find(x=>x[0]===k)||KINDS[0])[1];
+const kindOptions=sel=>KINDS.map(([k,l])=>'<option value="'+k+'"'+(k===(sel||'bank')?' selected':'')+'>'+l+'</option>').join('');
+// Card statements list spends as plain numbers, with refunds and payments marked Cr or minus.
+const cardLike=a=>a&&(a.kind==='card'||a.kind==='debit');
 // Deleted ids are kept so a sync does not bring them back from another phone.
 const forget=ids=>{S.gone=(S.gone||[]).concat(ids).slice(-5000)};
 // Re-sort every transaction you have not set by hand, after a rule is added or removed.
@@ -319,8 +328,12 @@ let shown='';
 /* ---------- overview ---------- */
 function emptyHtml(){
   return '<div class="empty"><div class="art">'+svg(G.doc)+'</div><h1>Start with a statement</h1><p class="sub">Import one from net banking and Spendbook sorts every spend for you.</p>'+
-    '<button class="btn pri" data-act="import" type="button">Import a statement</button>'+
+    '<button class="btn pri" data-act="import" type="button">Import a statement</button><button class="btn ghost" data-act="man-open" type="button">Add a spend by hand</button>'+
     '<div class="steps"><div><b>1</b>Download a CSV, Excel or PDF statement</div><div><b>2</b>Import it here. It is read on this phone and never uploaded</div><div><b>3</b>See where your money goes, month by month</div></div></div>';
+}
+function dupNudge(){
+  const n=SB.findDuplicates(S.txns).length;
+  return n?'<button class="nudge" type="button" data-act="dups-open"><span><i class="dot"></i>'+n+' possible duplicate'+(n===1?'':'s')+'</span><span class="go">Review'+svg(G.go)+'</span></button>':'';
 }
 function backupNudge(){
   const b=S.backup,changed=!b||S.changedAt>b.at;
@@ -343,9 +356,9 @@ function viewOverview(){
   }
   const net=T.income-T.spent-(T.invested||0);
   h+='<div class="stats"><div><small>Money in</small><b>'+inr(T.income)+'</b></div><div><small>Invested</small><b>'+inr(T.invested||0)+'</b></div><div><small>'+(net>=0?'Saved':'Short')+'</small><b'+(net<0?' class="over-t"':'')+'>'+inr(Math.abs(net))+'</b></div></div></div>';
-  const N=SB.insights(S.txns,month,asOf);
-  if(N.length)h+='<div class="card"><ul class="notes">'+N.map(n=>'<li class="'+n.tone+'"><span class="ic">'+svg(n.tone==='up'?G.up:n.tone==='down'?G.down:G.dot)+'</span><span>'+esc(n.text)+'</span></li>').join('')+'</ul></div>';
-  const todo=(T.uncat?'<button class="nudge" type="button" data-act="see-uncat"><span><i class="dot"></i>'+T.uncat+' without a category</span><span class="go">Sort'+svg(G.go)+'</span></button>':'')+backupNudge();
+  const N=SB.budgetNotes(B).slice(0,2).concat(SB.insights(S.txns,month,asOf)).slice(0,4);
+  if(N.length)h+='<div class="card"><ul class="notes">'+N.map(n=>'<li class="'+n.tone+'"><span class="ic">'+svg(n.tone==='up'||n.tone==='near'||n.tone==='over'?G.up:n.tone==='down'?G.down:G.dot)+'</span><span>'+esc(n.text)+'</span></li>').join('')+'</ul></div>';
+  const todo=(T.uncat?'<button class="nudge" type="button" data-act="see-uncat"><span><i class="dot"></i>'+T.uncat+' without a category</span><span class="go">Sort'+svg(G.go)+'</span></button>':'')+dupNudge()+backupNudge();
   if(todo)h+='<div class="card todo">'+todo+'</div>';
   if(T.cats.length){
     const max=Math.max(1,...T.cats.map(c=>c.amt));
@@ -459,7 +472,9 @@ function viewMore(){
   let h='<div class="stack">';
   h+=dataCard()+syncCard();
   h+='<div class="card"><h2 class="t">Accounts</h2>';
-  h+=S.accounts.length?S.accounts.map(a=>{const n=S.txns.filter(t=>t.acc===a.id).length;return '<div class="line"><span>'+esc(a.name)+'<span class="sub">'+(a.kind==='card'?'Credit card':'Bank account')+' · '+n+' transaction'+(n===1?'':'s')+'</span></span><span class="acts"><button class="btn sm ghost" type="button" data-act="ren-acc" data-id="'+esc(a.id)+'">Rename</button><button class="btn sm ghost danger" type="button" data-act="del-acc" data-id="'+esc(a.id)+'">Delete</button></span></div>'}).join(''):'<p class="sub">Accounts are added when you import a statement.</p>';
+  h+=S.accounts.length?S.accounts.map(a=>{const n=S.txns.filter(t=>t.acc===a.id).length;return '<div class="line"><span>'+esc(a.name)+'<span class="sub">'+kindName(a.kind)+' · '+n+' transaction'+(n===1?'':'s')+'</span></span><span class="acts"><button class="btn sm ghost" type="button" data-act="ren-acc" data-id="'+esc(a.id)+'">Edit</button><button class="btn sm ghost danger" type="button" data-act="del-acc" data-id="'+esc(a.id)+'">Delete</button></span></div>'}).join(''):'<p class="sub">Accounts are added when you import a statement or add a spend by hand.</p>';
+  if(S.txns.length){const n=SB.findDuplicates(S.txns).length;
+    h+='<div class="line"><span>Duplicates<span class="sub">'+(n?n+' transaction'+(n===1?' looks':'s look')+' imported twice':'None found')+'</span></span>'+(n?'<button class="btn sm" type="button" data-act="dups-open">Review</button>':'')+'</div>'}
   h+='</div><div class="card"><h2 class="t">Rules</h2><p class="sub" style="margin-bottom:6px">A rule puts every transaction whose description contains the words into a category. Your rules come before the built-in list, and the newest wins.</p>';
   h+=S.rules.length?S.rules.map(r=>'<div class="line"><span>'+esc(r.match)+'<span class="sub">'+esc(r.cat)+'</span></span><button class="btn sm ghost danger" type="button" data-act="del-rule" data-id="'+esc(r.id)+'">Remove</button></div>').join(''):'<p class="sub">No rules yet. Change a transaction’s category and Spendbook offers to make one.</p>';
   h+='<div class="stack" style="gap:8px;margin-top:10px"><input id="r-match" aria-label="Description contains" placeholder="Description contains, e.g. swiggy" autocapitalize="off" autocomplete="off"><div class="row2"><select id="r-cat" aria-label="Category">'+catOptions('Food & dining')+'</select><button class="btn" type="button" data-act="add-rule">Add rule</button></div></div></div>';
@@ -640,6 +655,49 @@ function syncCard(){
   }
   return h+'</div>';
 }
+/* ---------- duplicates ---------- */
+function openDups(){
+  const D=SB.findDuplicates(S.txns),byId=new Map(S.txns.map(t=>[t.id,t]));
+  if(!D.length){closeSheet();render();toast('No duplicates left');return}
+  const from=t=>{const i=S.imports.find(x=>x.id===t.imp);return esc((acct(t.acc)||{}).name||'')+(i?' · '+esc(i.file):'')};
+  openSheet(sheetHead('Possible duplicates')+'<p class="sub">Each of these has the same date and amount as another transaction, with a description that names the same payment, but came in from a different statement. Untick any that really happened twice.</p>'+
+    D.map(d=>{const t=byId.get(d.id),o=byId.get(d.of);return '<label class="check dupr"><input type="checkbox" data-dup="'+esc(d.id)+'" checked><span><b>'+esc(t.merchant||t.desc)+'</b> '+signedHtml(t)+'<br><small>'+fmtDate(t.date)+' · '+from(t)+'</small><br><small>Same as '+from(o)+'</small></span></label>'}).join('')+
+    '<button class="btn pri" type="button" data-act="dups-go">Remove ticked repeats</button>');
+}
+function removeDups(b){
+  const ids=[...document.querySelectorAll('#layer input[data-dup]:checked')].map(c=>c.dataset.dup);
+  if(!ids.length){toast('Nothing ticked');return}
+  if(!arm('dups',b,'Tap again to remove '+ids.length))return;
+  const gone=new Set(ids);S.txns=S.txns.filter(t=>!gone.has(t.id));forget(ids);save();closeSheet();render();toast('Removed '+ids.length+' duplicate'+(ids.length===1?'':'s'));
+}
+/* ---------- add by hand ---------- */
+function openManual(){
+  const cash=S.accounts.find(a=>a.kind==='cash'),guess={touched:false};
+  openSheet(sheetHead('Add a spend')+
+    '<div class="row2"><label class="fld">Amount<input id="mn-amt" inputmode="decimal" placeholder="₹0" autocomplete="off"></label><label class="fld">Type<select id="mn-dir"><option value="out">Money out</option><option value="in">Money in</option></select></label></div>'+
+    '<label class="fld">What for<input id="mn-desc" placeholder="e.g. Vegetables at the market" autocomplete="off"></label>'+
+    '<div class="row2"><label class="fld">Date<input id="mn-date" type="date" value="'+todayIso()+'" max="'+todayIso()+'"></label><label class="fld">Paid from<select id="mn-acc">'+
+      S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(cash===a?' selected':'')+'>'+esc(a.name)+'</option>').join('')+(cash?'':'<option value="__cash" selected>Cash</option>')+'</select></label></div>'+
+    '<label class="fld">Category<select id="mn-cat">'+catOptions('',true)+'</select></label>'+
+    '<p class="err" id="mn-err"></p><button class="btn pri" type="button" data-act="man-save">Add</button>');
+  $('#mn-cat').addEventListener('change',()=>{guess.touched=true});
+  const sug=()=>{if(guess.touched)return;const c=SB.categorise({desc:$('#mn-desc').value,dir:$('#mn-dir').value,merchant:''},S.rules,S.own);$('#mn-cat').value=c.cat||''};
+  $('#mn-desc').addEventListener('input',sug);$('#mn-dir').addEventListener('change',sug);
+  setTimeout(()=>{const a=$('#mn-amt');if(a)a.focus()},50);
+}
+function saveManual(){
+  const err=$('#mn-err'),amt=Math.round(+String($('#mn-amt').value).replace(/[^\d.]/g,'')*100)/100,desc=$('#mn-desc').value.trim(),date=$('#mn-date').value,dir=$('#mn-dir').value;
+  if(!(amt>0)){err.textContent='Type the amount.';return}
+  if(!desc){err.textContent='Say what it was for.';return}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.textContent='Pick a date.';return}
+  let accId=$('#mn-acc').value;
+  if(accId==='__cash'){const a={id:uid(),name:'Cash',kind:'cash'};S.accounts.push(a);accId=a.id}
+  const cat=$('#mn-cat').value;
+  S.txns.push({id:uid(),acc:accId,date,amt,dir,desc,merchant:desc.charAt(0).toUpperCase()+desc.slice(1),mkey:desc.toLowerCase(),cat,by:cat?'user':'',ref:'',imp:'',manual:true,seq:Date.now()});
+  if(!save())return;
+  month=date.slice(0,7);tab='overview';closeSheet();render();toast('Added '+inr(amt,amt%1?2:0));
+}
+
 /* ---------- import ---------- */
 let IM=null;
 function loadScript(src){return new Promise((ok,no)=>{if(document.querySelector('script[src="'+src+'"]'))return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.appendChild(s)})}
@@ -651,9 +709,9 @@ function drawImport(msg){
   if(!IM)return;
   const head=sheetHead('Import a statement');
   if(IM.step==='pick'){
-    openSheet(head+'<p class="sub">Download a statement from your bank or card as CSV, Excel or PDF. It is read on this phone and never uploaded.</p>'+
+    openSheet(head+'<button class="btn" type="button" data-act="man-open" style="width:100%;margin-bottom:6px">Add a spend by hand</button><p class="sub">Download a statement from your bank or card as CSV, Excel or PDF. It is read on this phone and never uploaded.</p>'+
       '<label class="fld">Account<select id="im-acc">'+S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(IM.acc===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'<option value="new"'+(IM.acc==='new'?' selected':'')+'>+ New account</option></select></label>'+
-      '<div id="im-new"'+(IM.acc==='new'?'':' hidden')+'><div class="row2"><label class="fld">Name<input id="im-name" placeholder="e.g. HDFC savings" autocomplete="off"></label><label class="fld">Type<select id="im-kind"><option value="bank">Bank account</option><option value="card">Credit card</option></select></label></div></div>'+
+      '<div id="im-new"'+(IM.acc==='new'?'':' hidden')+'><div class="row2"><label class="fld">Name<input id="im-name" placeholder="e.g. HDFC savings" autocomplete="off"></label><label class="fld">Type<select id="im-kind">'+kindOptions('bank')+'</select></label></div></div>'+
       '<label class="fld">Statement file<input id="im-file" type="file" accept=".csv,.txt,.xls,.xlsx,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>'+
       '<p class="err" id="im-err">'+esc(msg||'')+'</p>');
     $('#im-acc').addEventListener('change',e=>{IM.acc=e.target.value;$('#im-new').hidden=IM.acc!=='new'});
@@ -676,7 +734,7 @@ function accountFromPick(){
 async function startRead(file){
   const a=accountFromPick();
   if(!a){drawImport('Name the new account first, then choose the file.');return}
-  IM.account=a;IM.file=file.name;IM.found=SB.findOwner([],file.name);IM.useOwn=true;IM.hintOn={};IM.step='busy';drawImport('Reading '+file.name+'…');
+  IM.account=a;IM.file=file.name;IM.keepLike=false;IM.found=SB.findOwner([],file.name);IM.useOwn=true;IM.hintOn={};IM.step='busy';drawImport('Reading '+file.name+'…');
   try{
     const buf=await file.arrayBuffer();IM.buf=buf;
     const name=file.name.toLowerCase(),head=new Uint8Array(buf.slice(0,5));
@@ -724,12 +782,12 @@ async function readPdf(password){
     const m=SB.mapHeader(tbl.header),test=SB.rowsToTxns(tbl.rows,m,defaultMode(m));
     if(test.txns.length){tableSource([tbl.header].concat(tbl.rows),0);return}
   }
-  const mode=IM.account.kind==='card'?'card':'auto';
+  const mode=cardLike(IM.account)?'card':'auto';
   const loose=SB.pdfLooseLines(pages,mode);
   if(!loose.length){IM.step='pick';drawImport('Could not find transactions in this PDF. Try the CSV or Excel download from your bank.');return}
   IM.src={type:'loose',pages,mode};IM.step='review';build();drawImport();
 }
-function defaultMode(m){return IM.account.kind==='card'?'card':'auto'}
+function defaultMode(m){return cardLike(IM.account)?'card':'auto'}
 function tableSource(rows,hiGiven){
   rows=(rows||[]).filter(r=>r.some(c=>String(c).trim()!==''));
   if(!rows.length){IM.step='pick';drawImport('That file is empty.');return}
@@ -761,8 +819,12 @@ function build(){
   const own=ownNow();
   for(const t of txns){const c=SB.categorise(t,S.rules,own);t.cat=c.cat;t.by=c.by}
   IM.dups=SB.markDuplicates(IM.account.id,txns,S.txns);
+  // Look-alikes are skipped unless you say they are new.
+  IM.like=txns.filter(t=>t.dup&&t.dupKind!=='same').length;
+  if(IM.keepLike)for(const t of txns)if(t.dup&&t.dupKind!=='same')t.dup=false;
   IM.txns=txns;IM.skipped=skipped;
 }
+const DUPWHY={same:()=>'already imported',like:()=>'looks already imported',hand:()=>'you added this by hand',other:t=>'already in '+esc((acct(t.dupAcc)||{}).name||'another account')};
 const ROLE_LABEL={date:'Date',desc:'Description',debit:'Money out',credit:'Money in',amount:'Amount (one column)',drcr:'Dr / Cr marker',balance:'Balance',ref:'Reference'};
 function drawReview(){
   const T=IM.txns,fresh=T.filter(t=>!t.dup);
@@ -773,7 +835,13 @@ function drawReview(){
   if(IM.bal.has)lines.push(IM.bal.bad?'<span class="warn">⚠ '+IM.bal.bad+' row'+(IM.bal.bad===1?' does':'s do')+' not match the running balance. Check the marked rows or the column choices.</span>':'<span class="ok">✓ Every row matches the running balance.</span>');
   else lines.push('<span class="sub">No balance column, so the rows cannot be checked against it.</span>');
   if(IM.bal.guessed)lines.push('<span class="warn">⚠ '+IM.bal.guessed+' row'+(IM.bal.guessed===1?' does':'s do')+' not say whether money went in or out, so '+(IM.bal.guessed===1?'it is':'they are')+' counted as money out.'+(IM.src.type==='table'?' Check how the amount column works below.':' Change any that were money in after importing.')+'</span>');
-  if(IM.dups)lines.push(IM.dups+' already imported, skipped.');
+  const kinds={};T.forEach(t=>{if(t.dupKind)kinds[t.dupKind]=(kinds[t.dupKind]||0)+1});
+  const plural=(n,a,b)=>n+' '+(n===1?a:b);
+  if(kinds.same)lines.push(kinds.same+' already imported, skipped.');
+  if(kinds.like)lines.push('<span class="warn">'+plural(kinds.like,'row has','rows have')+' the same date and amount as one already here, worded a little differently. '+(IM.keepLike?'Importing anyway.':'Skipped as repeats.')+'</span>');
+  if(kinds.hand)lines.push('<span class="warn">'+plural(kinds.hand,'row matches a spend','rows match spends')+' you added by hand. '+(IM.keepLike?'Importing anyway.':'Skipped, keeping yours.')+'</span>');
+  if(kinds.other){const accs=[...new Set(T.filter(t=>t.dupKind==='other').map(t=>(acct(t.dupAcc)||{}).name||'another account'))];
+    lines.push('<span class="warn">⚠ '+plural(kinds.other,'row is','rows are')+' already in '+esc(accs.join(', '))+'. This looks like the same statement under another name'+(IM.account.isNew?', so choose that account above instead of a new one.':'.')+' '+(IM.keepLike?'Importing anyway.':'Skipped.')+'</span>')}
   if(IM.skipped)lines.push(IM.skipped+' dated row'+(IM.skipped===1?'':'s')+' without an amount ignored.');
   const unc=fresh.filter(t=>!t.cat).length;if(unc)lines.push(unc+' without a category. Pick one below or later.');
   h+='<div class="card" style="background:var(--card2);display:grid;gap:4px">'+lines.map(l=>'<div>'+l+'</div>').join('')+'</div>';
@@ -790,8 +858,9 @@ function drawReview(){
   if(fn.names.length||fn.accts.length){const n=T.filter(t=>t.by==='own').length;
     h+='<label class="check"><input type="checkbox" id="im-own"'+(IM.useOwn?' checked':'')+'> This is me: '+esc(ownLabel(fn))+'. Money moved to or from me counts as Transfers'+(IM.useOwn&&n?' ('+n+' here)':'')+'.</label>'}
   (IM.hints||[]).forEach((x,i)=>{h+='<label class="check"><input type="checkbox" data-hint="'+i+'"'+(IM.hintOn[x.word]?' checked':'')+'> Payments to <b>'+esc(ownLabel({names:[x.word]}))+'</b> ('+x.n+') are me. Your bank shows only this part of your name.</label>'});
+  if(IM.like)h+='<label class="check"><input type="checkbox" id="im-keep"'+(IM.keepLike?' checked':'')+'> The '+IM.like+' look-alike'+(IM.like===1?' is a new transaction':'s are new transactions')+', import '+(IM.like===1?'it':'them')+'</label>';
   if(fresh.length)h+='<label class="check"><input type="checkbox" id="im-remember"'+(IM.remember?' checked':'')+'> Remember categories I change as rules</label>';
-  h+='<div>'+T.map((t,i)=>'<div class="rv'+(t.dup?' dup':'')+'"><span><b>'+esc(t.merchant)+'</b>'+(t.chk==='bad'?' <span class="warn" title="Does not match the running balance">⚠</span>':'')+'<br><small>'+fmtDate(t.date)+' · '+esc(t.desc)+(t.dup?' · already imported':'')+'</small></span><b class="num'+(t.dir==='in'?' in':'')+'">'+signed(t)+'</b>'+
+  h+='<div>'+T.map((t,i)=>'<div class="rv'+(t.dup?' dup':'')+'"><span><b>'+esc(t.merchant)+'</b>'+(t.chk==='bad'?' <span class="warn" title="Does not match the running balance">⚠</span>':'')+'<br><small>'+fmtDate(t.date)+' · '+esc(t.desc)+(t.dup?' · '+DUPWHY[t.dupKind||'same'](t):'')+'</small></span><b class="num'+(t.dir==='in'?' in':'')+'">'+signed(t)+'</b>'+
     (t.dup?'':'<select data-row="'+i+'" aria-label="Category">'+catOptions(t.cat,true)+'</select>')+'</div>').join('')+'</div>';
   h+='<button class="btn pri" type="button" data-act="im-go"'+(fresh.length?'':' disabled')+'>'+(fresh.length?'Import '+fresh.length+' transaction'+(fresh.length===1?'':'s'):'Nothing new to import')+'</button>';
   openSheet(h);
@@ -799,6 +868,7 @@ function drawReview(){
   const md=$('#im-mode');if(md)md.addEventListener('change',e=>{IM.mode=e.target.value;build();drawReview()});
   // Rebuild after a change to who you are, keeping the categories you picked by hand.
   const rebuild=()=>{const keep=IM.txns.filter(t=>t.changed);build();keep.forEach(k=>{const t=IM.txns.find(x=>x.date===k.date&&x.amt===k.amt&&x.desc===k.desc);if(t){t.cat=k.cat;t.by='user';t.changed=true}});drawReview()};
+  const kp=$('#im-keep');if(kp)kp.addEventListener('change',e=>{IM.keepLike=e.target.checked;rebuild()});
   const io=$('#im-own');if(io)io.addEventListener('change',e=>{IM.useOwn=e.target.checked;rebuild()});
   document.querySelectorAll('#layer input[data-hint]').forEach(c=>c.addEventListener('change',e=>{const x=IM.hints[+e.target.dataset.hint];if(x){IM.hintOn[x.word]=e.target.checked;rebuild()}}));
   const rm=$('#im-remember');if(rm)rm.addEventListener('change',e=>{IM.remember=e.target.checked});
@@ -845,7 +915,10 @@ document.addEventListener('click',e=>{
     case 'del-tx':if(!arm('dt'+id,b,'Tap again to delete'))break;S.txns=S.txns.filter(t=>t.id!==id);forget([id]);save();closeSheet();render();toast('Deleted');break;
     case 'add-rule':{const m=$('#r-match').value,c=$('#r-cat').value;if(!m.trim()){toast('Type the words to match.');break}const n=addRule(m,c);render();toast('Rule added'+(n?' · '+n+' updated':''));break}
     case 'del-rule':S.rules=S.rules.filter(r=>r.id!==id);forget([id]);{const n=recategorise();save();render();toast('Rule removed'+(n?' · '+n+' updated':''))}break;
-    case 'ren-acc':{const a=acct(id);if(!a)break;const n=prompt('Account name',a.name);if(n&&n.trim()){a.name=n.trim();save();render()}break}
+    case 'ren-acc':{const a=acct(id);if(!a)break;
+      openSheet(sheetHead('Edit account')+'<label class="fld">Name<input id="ac-name" value="'+esc(a.name)+'" autocomplete="off"></label><label class="fld">Type<select id="ac-kind">'+kindOptions(a.kind)+'</select></label>'+
+        '<p class="hint">The type sets how future statements for this account are read. Card statements show refunds and payments as Cr.</p><p class="err" id="ac-err"></p><button class="btn pri" type="button" data-act="acc-save" data-id="'+esc(a.id)+'">Save</button>');break}
+    case 'acc-save':{const a=acct(id),n=$('#ac-name').value.trim();if(!a)break;if(!n){$('#ac-err').textContent='Give the account a name.';break}a.name=n;a.kind=$('#ac-kind').value;save();closeSheet();render();toast('Saved');break}
     case 'del-acc':{if(!arm('da'+id,b,'Tap again: deletes its transactions'))break;forget([id].concat(S.txns.filter(t=>t.acc===id).map(t=>t.id)));S.accounts=S.accounts.filter(a=>a.id!==id);S.txns=S.txns.filter(t=>t.acc!==id);save();render();toast('Account deleted');break}
     case 'undo-imp':{const i=S.imports.find(x=>x.id===id);if(!i)break;if(!arm('ui'+id,b,'Tap again to remove '+i.n))break;forget([id].concat(S.txns.filter(t=>t.imp===id).map(t=>t.id)));S.txns=S.txns.filter(t=>t.imp!==id);S.imports=S.imports.filter(x=>x.id!==id);save();render();toast('Import removed');break}
     case 'backup-open':openBackup();break;
@@ -856,6 +929,10 @@ document.addEventListener('click',e=>{
     case 'erase':if(!arm('erase',b,'Tap again to erase everything on this phone'))break;S=blank();Y.on=false;Y.pass='';saveSync();token=null;save();month=null;tab='overview';render();toast('All data erased on this phone');break;
     case 'im-pw':{const pw=$('#im-pw').value;IM.step='busy';drawImport('Opening…');readPdf(pw).catch(err=>{IM.step='pick';drawImport('Could not read that PDF: '+(err.message||err))});break}
     case 'im-go':doImport();break;
+    case 'man-open':openManual();break;
+    case 'man-save':saveManual();break;
+    case 'dups-open':openDups();break;
+    case 'dups-go':removeDups(b);break;
     case 'add-own':{const v=$('#own-v').value.trim();const d=v.replace(/\D/g,'');
       const o=d.length>=4&&!/[a-z]{2}/i.test(v)?{accts:[d.slice(-4)]}:{names:[v.toLowerCase().replace(/[^a-z .']/g,' ').replace(/\./g,' ').replace(/\s+/g,' ').trim()].filter(x=>x.length>=3)};
       if(!addOwn(o)){toast(v?'Already there, or not a name or number.':'Type your name or account number.');break}

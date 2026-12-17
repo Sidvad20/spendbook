@@ -103,5 +103,24 @@ eq(SB.categorise({desc:'UPI/P2A/1/KUMAR/x',dir:'out',merchant:'Kumar'},[],{names
  eq([c('t1'),c('t2'),m.txns.length,m.rules.map(r=>r.id),m.own.names],['Rent','Food & dining',3,['r2','r3'],['other']],'merge by item time');
  eq(SB.mergeData(B,A).txns.find(x=>x.id==='t1').cat,'Rent','merge either way');
  const C={...B,own:{names:['me x'],accts:[]},ownLog:{'n:me x':{on:true,u:950}}};eq(SB.mergeData(A,C).own.names,['me x'],'re-added name wins');}
+
+// duplicates: reworded rows, rows added by hand, the same statement under a second account name
+{const E=[{id:'e1',acc:'a',date:'2026-12-05',dir:'out',amt:649,desc:'UPI-SWIGGY-swiggy@icici-412345678901',imp:'i1',seq:1},
+  {id:'e2',acc:'a',date:'2026-12-06',dir:'out',amt:300,desc:'Vegetables',manual:true,imp:'',seq:2},
+  {id:'e3',acc:'b',date:'2026-12-07',dir:'out',amt:999,desc:'POS NETFLIX.COM MUMBAI',imp:'i2',seq:3},
+  {id:'e4',acc:'a',date:'2026-12-08',dir:'out',amt:20,desc:'TEA',imp:'i1',seq:4}];
+ const F=[{date:'2026-12-05',dir:'out',amt:649,desc:'UPI/SWIGGY/swiggy@icici/Payment from Phone'},
+  {date:'2026-12-06',dir:'out',amt:300,desc:'UPI-RAMESH VEG STALL'},
+  {date:'2026-12-07',dir:'out',amt:999,desc:'POS 4123XXXXXX1234 NETFLIX.COM MUMBAI'},
+  {date:'2026-12-08',dir:'out',amt:20,desc:'TEA'},
+  {date:'2026-12-09',dir:'out',amt:649,desc:'UPI-ZOMATO-zomato@hdfc'},
+  {date:'2026-12-05',dir:'out',amt:649,desc:'UPI-ZOMATO-zomato@hdfc'}];
+ eq([SB.markDuplicates('a',F,E),F.map(t=>t.dupKind)],[4,['like','hand','other','same','','']],'duplicate kinds');
+ eq([SB.sameDesc('UPI-RAMESH-ramesh@ybl','UPI-SURESH-suresh@ybl'),SB.sameDesc('NEFT HDFC0001234 RAMESH','NEFT HDFC0001234 SURESH')],[false,false],'different payees are not alike');
+ const T=[{id:'a1',acc:'a',date:'2026-12-01',dir:'out',amt:20,desc:'TEA',imp:'i1',seq:1},{id:'a2',acc:'a',date:'2026-12-01',dir:'out',amt:20,desc:'TEA',imp:'i1',seq:2},
+  {id:'a3',acc:'a',date:'2026-12-01',dir:'out',amt:20,desc:'TEA STALL',imp:'i2',seq:3},{id:'b1',acc:'b',date:'2026-12-02',dir:'out',amt:649,desc:'NETFLIX',imp:'i3',seq:4},
+  {id:'b2',acc:'c',date:'2026-12-02',dir:'out',amt:649,desc:'POS NETFLIX.COM',imp:'i4',seq:5},{id:'m1',acc:'a',date:'2026-12-02',dir:'out',amt:649,desc:'netflix',manual:true,seq:6}];
+ eq(SB.findDuplicates(T),[{id:'a3',of:'a1'},{id:'b2',of:'b1'}],'find saved duplicates');}
+eq(['POS NETFLIX.COM MUMBAI','POS BIGBASKET BANGALORE','AMAZON SELLER SERVICES BANGALORE','ZOMATO GURGAON','POS 4123XX AMAZON.IN'].map(d=>SB.merchantOf(d).name),['Netflix','Bigbasket','Amazon','Zomato','Amazon'],'payee names without city or web address');
 console.log(fail?fail+' failed':'all unit tests pass');
 process.exitCode=fail?1:0;

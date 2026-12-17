@@ -378,7 +378,22 @@ function merchantOf(desc) {
   }
   if (!name && upi) { const d = toks.slice(3).find(t => /^\d{8,}$/.test(t)); if (d) name = 'payee ' + d.slice(-4); }
   if (!name && vpa) { const local = vpa.split('@')[0]; name = /^\d+$/.test(local) ? local : local.replace(/[._\-]?\d{4,}$/, '').replace(/[._\-]/g, ' '); }
+  name = tidyName(name);
   return { name: tc(name || s.slice(0, 30)).trim(), key: vpa || name.toLowerCase().trim() };
+}
+
+// Card machines add the web address and the city: NETFLIX.COM MUMBAI is Netflix, BIGBASKET BANGALORE is Bigbasket.
+const CITIES = ['mumbai', 'bombay', 'navi mumbai', 'thane', 'delhi', 'new delhi', 'gurgaon', 'gurugram', 'noida', 'bangalore', 'bengaluru',
+  'hyderabad', 'secunderabad', 'chennai', 'pune', 'kolkata', 'ahmedabad', 'jaipur', 'lucknow', 'kochi', 'cochin', 'chandigarh', 'indore',
+  'coimbatore', 'mysore', 'mysuru', 'visakhapatnam', 'vizag', 'nagpur', 'surat', 'vadodara', 'bhopal', 'patna', 'goa', 'in', 'ind', 'inr', 'mh', 'ka', 'tn', 'ts', 'dl', 'hr'];
+const TRAILERS = ['systems', 'services', 'service', 'seller', 'technologies', 'technology', 'solutions', 'online', 'internet', 'enterprises', 'llp', 'inc', 'ltd', 'pvt'];
+function tidyName(name) {
+  let n = String(name || '').replace(/(\w)\.(com|co\.in|in|net|org|co)\b\.?/g, '$1').replace(/\s+/g, ' ').trim();
+  for (let again = true; again;) {
+    again = false;
+    for (const c of CITIES.concat(TRAILERS)) if (n.endsWith(' ' + c) && n.length - c.length - 1 >= 3) { n = n.slice(0, -c.length - 1).trim(); again = true; }
+  }
+  return n;
 }
 
 /* ---------- categories ---------- */
@@ -478,13 +493,72 @@ function categorise(t, rules, own) {
 
 /* ---------- duplicates ---------- */
 const dupKey = (acc, t) => [acc, t.date, t.dir, t.amt.toFixed(2), String(t.desc).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 48)].join('|');
-// Two identical rows in one statement are both kept; a row is a repeat only if it is already saved as often as it appears.
+// Words that say how money moved rather than who it went to, so they do not make two descriptions look alike.
+const DUPSTOP = new Set(['upi', 'pos', 'neft', 'imps', 'rtgs', 'nach', 'ach', 'ecom', 'payment', 'paid', 'purchase', 'transfer', 'debit',
+  'credit', 'card', 'bank', 'india', 'ltd', 'pvt', 'limited', 'private', 'the', 'and', 'for', 'from', 'txn', 'ref', 'mob', 'onl', 'inb', 'bil']);
+function descTokens(desc) {
+  const s = String(desc || '').toLowerCase(), out = new Set();
+  for (const v of s.match(/[\w.]{2,}@[a-z]{2,}/g) || []) out.add(v);
+  for (const w of s.split(/[^a-z0-9]+/)) if (w.length >= 3 && /[a-z]/.test(w) && !DUPSTOP.has(w) && !/\d{3,}/.test(w) && !/^x+\d*$/.test(w)) out.add(w);
+  for (const d of s.match(/\d{9,}/g) || []) out.add('#' + d.slice(-9)); // UPI and bank reference numbers
+  return out;
+}
+// Do two descriptions name the same payment? The same words in a different layout, as a bank's CSV and PDF often show.
+function sameDesc(a, b) {
+  const x = String(a || '').toLowerCase().replace(/[^a-z0-9]/g, ''), y = String(b || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (x === y || (x.length >= 12 && y.length >= 12 && (x.startsWith(y) || y.startsWith(x)))) return true;
+  const A = descTokens(a), B = descTokens(b);
+  if (!A.size || !B.size) return false;
+  let both = 0;
+  for (const w of A) if (B.has(w)) both++;
+  return both > 0 && both / Math.min(A.size, B.size) >= 0.5;
+}
+/* Marks the rows of a statement that are already saved, and says why in t.dupKind:
+   same: the same row in this account. like: the same date and amount here, worded a little differently (a PDF of a CSV you imported).
+   hand: a spend you added by hand on that day for that amount. other: the same row already in another of your accounts,
+   which means the statement was imported twice under two names. Two identical rows in one statement are both kept;
+   a row is a repeat only if it is already saved as often as it appears. Returns how many were marked. */
 function markDuplicates(acc, fresh, existing) {
-  const have = {}, seen = {};
-  existing.forEach(t => { const k = dupKey(t.acc, t); have[k] = (have[k] || 0) + 1; });
-  let n = 0;
-  fresh.forEach(t => { const k = dupKey(acc, t); seen[k] = (seen[k] || 0) + 1; t.dup = seen[k] <= (have[k] || 0); if (t.dup) n++; });
-  return n;
+  const pool = {}, exact = {};
+  const amtKey = t => t.date + '|' + t.dir + '|' + (+t.amt).toFixed(2);
+  existing.forEach(t => { const k = amtKey(t); (pool[k] = pool[k] || []).push(t); });
+  const take = (k, test) => { const L = pool[k] || [], i = L.findIndex(test); return i < 0 ? null : L.splice(i, 1)[0]; };
+  fresh.forEach(t => { t.dup = false; t.dupKind = ''; t.dupAcc = ''; });
+  // Exact repeats first, so a reworded match cannot use up the row an exact one needs.
+  for (const t of fresh) {
+    const k = amtKey(t), d = dupKey(acc, t), m = take(k, e => e.acc === acc && dupKey(e.acc, e) === d);
+    if (m) { t.dup = true; t.dupKind = 'same'; }
+  }
+  for (const t of fresh) {
+    if (t.dup) continue;
+    const k = amtKey(t);
+    let m = take(k, e => e.acc === acc && !e.imp && e.manual);
+    if (m) { t.dup = true; t.dupKind = 'hand'; continue; }
+    m = take(k, e => e.acc === acc && sameDesc(e.desc, t.desc));
+    if (m) { t.dup = true; t.dupKind = 'like'; continue; }
+    m = take(k, e => e.acc !== acc && !e.manual && sameDesc(e.desc, t.desc));
+    if (m) { t.dup = true; t.dupKind = 'other'; t.dupAcc = m.acc; }
+  }
+  return fresh.filter(t => t.dup).length;
+}
+/* Saved transactions that look like repeats of another: the same date, direction and amount, with descriptions that
+   name the same payment, but from a different import (one import can hold two identical rows, like two teas on one day).
+   The one imported first is kept. Returns [{id, of}], id being the repeat to remove and of the one it repeats. */
+function findDuplicates(txns) {
+  const groups = {}, out = [];
+  for (const t of txns) { const k = t.date + '|' + t.dir + '|' + (+t.amt).toFixed(2); (groups[k] = groups[k] || []).push(t); }
+  const src = t => t.imp || ('hand:' + t.id);
+  for (const k of Object.keys(groups)) {
+    const G = groups[k];
+    if (G.length < 2) continue;
+    G.sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    const kept = [], used = new Set();
+    for (const t of G) {
+      const o = kept.find(e => !used.has(e.id) && src(e) !== src(t) && !e.manual && !t.manual && sameDesc(e.desc, t.desc));
+      if (o) { used.add(o.id); out.push({ id: t.id, of: o.id }); } else kept.push(t);
+    }
+  }
+  return out;
 }
 
 /* ---------- totals ---------- */
@@ -510,6 +584,7 @@ function monthTotals(txns, ym) {
 
 /* ---------- budgets ---------- */
 // budgets: {category: monthly limit}, with '*' for the whole month. Near means 80% used, or on pace to pass the limit.
+const FIXED_CATS = new Set(['Rent', 'EMI & loans', 'Education', 'Investments']);
 const daysIn = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
 function budgetStatus(totals, budgets, ym, asOf) {
   const out = [], b = budgets || {};
@@ -520,11 +595,23 @@ function budgetStatus(totals, budgets, ym, asOf) {
     if (!(limit > 0)) continue;
     const spent = r2(Math.max(0, spentOf(k))), pct = spent / limit;
     const pace = day < days ? spent / day * days : spent;
-    const state = pct >= 1 ? 'over' : pct >= 0.8 || (day >= 7 && day < days && pace > limit * 1.05) ? 'near' : 'ok';
+    // Rent, EMIs and the like are paid in one go, so paying them in full is not a warning sign and their pace means nothing.
+    const fixed = FIXED_CATS.has(k), over = spent > limit + 0.5;
+    const state = over ? 'over' : fixed ? 'ok' : pct >= 0.8 || (day >= 7 && day < days && pace > limit * 1.05) ? 'near' : 'ok';
     out.push({ cat: k, limit: r2(limit), spent, left: r2(limit - spent), pct: Math.round(pct * 100), state });
   }
   const rank = { over: 0, near: 1, ok: 2 };
   return out.sort((a, c) => (a.cat === '*' ? -1 : c.cat === '*' ? 1 : rank[a.state] - rank[c.state] || c.pct - a.pct));
+}
+// One line for Home about each budget that is used up or heading that way, worst first.
+function budgetNotes(status) {
+  const fmt = n => '₹' + Math.round(n).toLocaleString('en-IN'), out = [];
+  for (const b of status) {
+    const name = b.cat === '*' ? 'This month' : b.cat;
+    if (b.state === 'over') out.push({ tone: 'over', cat: b.cat, text: name + ' is ' + fmt(-b.left) + ' over budget' });
+    else if (b.state === 'near') out.push({ tone: 'near', cat: b.cat, text: b.pct >= 80 ? name + ' has used ' + b.pct + '% of its budget' : name + ' is on pace to pass its ' + fmt(b.limit) + ' budget' });
+  }
+  return out;
 }
 // A starting budget per category: the typical (median) month of the last few full months, rounded up to ₹500.
 function suggestBudgets(txns, ym, months) {
@@ -623,7 +710,9 @@ function insights(txns, ym, asOf) {
   const partial = day < daysIn(ym);
   const fmt = n => '₹' + Math.round(n).toLocaleString('en-IN');
   if (prev.length) {
-    const usual = median(prev.map(T => T.spent)), cats = {};
+    const usual = median(prev.map(T => T.spent)), cats = {}, seenBefore = new Set();
+    // Whether a category had any spending in those months at all, not just by this day of the month.
+    for (let i = 1; i <= 3; i++) for (const c of monthTotals(txns, addMonth(ym, -i)).cats) if (c.cat && c.amt > 0) seenBefore.add(c.cat);
     prev.forEach(T => T.cats.forEach(c => { if (c.cat) (cats[c.cat] = cats[c.cat] || []).push(c.amt); }));
     const moves = [];
     const allCats = new Set(Object.keys(cats).concat(cur.cats.map(c => c.cat).filter(Boolean)));
@@ -639,7 +728,7 @@ function insights(txns, ym, asOf) {
     moves.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
     for (const m of moves.slice(0, 2)) {
       const pct = m.was > 0 ? Math.round(Math.abs(m.diff) / m.was * 100) : 0;
-      if (m.was <= 0) out.push({ tone: 'up', cat: m.k, text: m.k + ' is new this month: ' + fmt(m.now) });
+      if (m.was <= 0) out.push({ tone: 'up', cat: m.k, text: seenBefore.has(m.k) ? m.k + ' is ' + fmt(m.now) + (partial ? ' so far, more than usual by now' : ', more than a usual month') : m.k + ' is new this month: ' + fmt(m.now) });
       else if (m.diff > 0) out.push({ tone: 'up', cat: m.k, text: m.k + ' is up ' + pct + '% on your usual' + (partial ? ' so far' : '') });
       else out.push({ tone: 'down', cat: m.k, text: m.k + ' is down ' + pct + '% on your usual' + (partial ? ' so far' : '') });
     }
@@ -739,7 +828,7 @@ function parseCSV(textIn) {
 }
 
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
-  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, ownHints, personName, ruleMatches, markDuplicates, dupKey, monthTotals, parseCSV, ROLES, r2,
-  budgetStatus, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData };
+  findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, ownHints, personName, ruleMatches, markDuplicates, findDuplicates, sameDesc, dupKey, monthTotals, parseCSV, ROLES, r2,
+  budgetStatus, budgetNotes, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);
