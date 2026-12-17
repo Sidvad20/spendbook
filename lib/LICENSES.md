@@ -386,6 +386,6 @@
    limitations under the License.
 ```
 
-## Inter 4 (fonts/inter-latin.woff2, fonts/inter-rupee.woff2), The Inter Project Authors
+## Anek Latin (fonts/anek-latin.woff2, fonts/anek-rupee.woff2), The Anek Project Authors (Ek Type)
 
-SIL Open Font License 1.1. Full text in fonts/LICENSE-Inter.txt. inter-rupee.woff2 is a subset holding only the ₹ sign.
+SIL Open Font License 1.1. Full text in fonts/OFL-Anek.txt. anek-rupee.woff2 is a subset holding only the ₹ sign.
