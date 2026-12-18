@@ -122,5 +122,11 @@ eq(SB.categorise({desc:'UPI/P2A/1/KUMAR/x',dir:'out',merchant:'Kumar'},[],{names
   {id:'b2',acc:'c',date:'2026-12-02',dir:'out',amt:649,desc:'POS NETFLIX.COM',imp:'i4',seq:5},{id:'m1',acc:'a',date:'2026-12-02',dir:'out',amt:649,desc:'netflix',manual:true,seq:6}];
  eq(SB.findDuplicates(T),[{id:'a3',of:'a1'},{id:'b2',of:'b1'}],'find saved duplicates');}
 eq(['POS NETFLIX.COM MUMBAI','POS BIGBASKET BANGALORE','AMAZON SELLER SERVICES BANGALORE','ZOMATO GURGAON','POS 4123XX AMAZON.IN'].map(d=>SB.merchantOf(d).name),['Netflix','Bigbasket','Amazon','Zomato','Amazon'],'payee names without city or web address');
+// December 2026 Axis and card statements
+eq(['ZOMATOCYBS','PhonePe TGSPDCL electricity bill incl fee 66.71','UPI/P2M/ATRIA CONVERGENCE T'].map(d=>SB.merchantOf(d)),[{name:'Zomato',key:'zomato'},{name:'Tgspdcl Electricity',key:'tgspdcl electricity'},{name:'Atria Convergence',key:'atria convergence'}],'gateway suffix, wallet prefix and fee note left out of payee');
+eq(['ZOMATOCYBS','UPI/P2M/ATRIA CONVERGENCE T','UPI/P2M/Bharat Connect Util','UPI/P2M/Indian Railways UTS','UPI/P2M/District Movies','UPI/P2M/104691386876/APPLE MED/HDFC BANK/Executio//P2V/'].map(d=>cat(d)),['Food & dining','Bills & utilities','Bills & utilities','Travel','Entertainment','Entertainment'],'december payees sorted');
+{const own={names:['vadlamani siddhartha sagar'],accts:[]},t=d=>{const x={desc:d,dir:'out'};x.merchant=SB.merchantOf(d).name;return SB.categorise(x,[],own).cat};
+ eq([t('UPI/P2A/VADLAMANI SIDDHARTH'),t('UPI/P2A/VADLAMANI SID'),t('UPI/P2A/RAVI SIDDH')],['Transfers','',''],'own name cut short by the bank');}
+eq(SB.categorise({desc:'ZOMATOCYBS',dir:'out',merchant:''},[{match:'zomatocybs',cat:'Groceries'}]).cat,'Groceries','old rule on glued name still applies');
 console.log(fail?fail+' failed':'all unit tests pass');
 process.exitCode=fail?1:0;
