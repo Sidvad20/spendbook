@@ -350,11 +350,15 @@ const STOP = new Set(['upi', 'dr', 'cr', 'p2a', 'p2m', 'p2p', 'pay', 'payment', 
   'collect', 'request', 'na', 'imps', 'neft', 'rtgs', 'mb', 'ib', 'inb', 'mob', 'upiar', 'upiint', 'rev', 'ref', 'txn', 'bank', 'ltd', 'pvt',
   'limited', 'private', 'india', 'yes', 'no', 'note', 'pos', 'ecom', 'atm', 'bil', 'onl', 'ach', 'nach', 'si', 'debit', 'credit', 'card',
   'purchase', 'mmt', 'ift', 'ft', 'tpt', 'oth', 'other', 'others', 'remarks', 'bhim', 'via', 'the', 'and', 'for', 'of', 'okaxis', 'okhdfcbank',
-  'oksbi', 'okicici', 'ybl', 'paytm', 'apl', 'ibl', 'axl', 'cc']);
+  'oksbi', 'okicici', 'ybl', 'paytm', 'apl', 'ibl', 'axl', 'cc', 'cybs', 'payu', 'rzp', 'razorpay', 'ccavenue', 'billdesk']);
+const WALLET = new Set(['phonepe', 'gpay', 'googlepay', 'cred', 'mobikwik', 'freecharge', 'bhimupi']);
 const BANKCODE = /^[a-z]{4}0[a-z0-9]{6}$|^(hdfc|icic|sbin|utib|kkbk|yesb|punb|barb|cnrb|ubin|idib|indb|fdrl|kvbl|cbin|ioba|mahb|sibl|rbl|idfb|aubl|pytm|airp|jaka|ratn|esfb|ujvn)\w*$/;
+// Card gateways glue their name onto the merchant's: ZOMATOCYBS is Zomato through CyberSource.
+const GLUED = /([a-z]{4,})(cybs|payu|rzp|razorpay|ccavenue|billdesk)(?![a-z])/gi;
+const unglue = s => String(s || '').replace(GLUED, '$1 $2');
 const tc = s => s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
 function merchantOf(desc) {
-  const s = String(desc || '');
+  const s = unglue(desc);
   if (/(^|[^a-z])(nwd|atw|atm|cash wdl|cash withdrawal)([^a-z]|$)/i.test(s)) return { name: 'ATM cash', key: 'atm' };
   if (/^(int\.?|interest)\b/i.test(s.trim())) return { name: 'Bank interest', key: 'interest' };
   if (/payment received|thank you for (your )?payment|^payment - thank you|credit ?card (payment|pymt|bill)/i.test(s)) return { name: 'Card payment', key: 'payment received' };
@@ -371,7 +375,10 @@ function merchantOf(desc) {
     if (upi && /^[x*]{2,}\d{3,}$/i.test(t)) { name = 'a/c ' + t.slice(-4); break; }
     const w = t.toLowerCase().replace(/[^a-z0-9&.' ]/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\b[x*]{2,}\d*\b/g, ' ').replace(/\s+/g, ' ').trim();
     if (!w || w.length < 3 || !/[a-z]{3}/.test(w) || BANKCODE.test(w.replace(/\s/g, ''))) continue;
-    const words = w.split(' ').filter(x => x.length > 1 && !STOP.has(x) && !/^\d/.test(x) && !/\d{3,}/.test(x));
+    // "PhonePe TGSPDCL electricity bill incl fee 66.71": the app that paid, and the fee note after "incl", are not the payee.
+    let words = w.replace(/\b(incl|including|inclusive|incl of)\b.*$/, '').split(' ').filter(x => x.length > 1 && !STOP.has(x) && !/^\d/.test(x) && !/\d{3,}/.test(x));
+    if (words.length > 1 && WALLET.has(words[0])) words = words.slice(1);
+    while (words.length > 1 && /^(bill|bills|payment|recharge)$/.test(words[words.length - 1])) words.pop();
     if (!words.length || words.join('').length < 3) continue;
     name = words.slice(0, 4).join(' ');
     break;
@@ -403,10 +410,10 @@ const BUILTIN = [
   ['Food & dining', ['swiggy', 'zomato', 'dominos', "domino's", 'mcdonald', 'mcdonalds', 'kfc', 'pizza', 'burger', 'restaurant', 'cafe', 'starbucks', 'biryani', 'eatsure', 'chaayos', 'barbeque', 'haldiram', 'bakery', 'sweets']],
   ['Groceries', ['blinkit', 'zepto', 'bigbasket', 'big basket', 'instamart', 'dmart', 'avenue supermarts', 'ratnadeep', 'more retail', 'reliance fresh', 'reliance smart', 'jiomart', 'supermarket', 'kirana', 'grocery', 'groceries', 'vegetables', 'milk', 'dairy', 'spencer', 'nature s basket', 'metro cash', 'metro wholesale']],
   ['Transport', ['uber', 'ola', 'olacabs', 'rapido', 'metro', 'parking', 'namma yatri', 'auto rickshaw', 'blusmart']],
-  ['Travel', ['irctc', 'makemytrip', 'goibibo', 'indigo', 'air india', 'akasa', 'spicejet', 'vistara', 'redbus', 'cleartrip', 'oyo', 'yatra', 'ixigo', 'airbnb', 'hotel']],
+  ['Travel', ['irctc', 'indian railways', 'makemytrip', 'goibibo', 'indigo', 'air india', 'akasa', 'spicejet', 'vistara', 'redbus', 'cleartrip', 'oyo', 'yatra', 'ixigo', 'airbnb', 'hotel']],
   ['Shopping', ['amazon', 'amzn', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'croma', 'reliance digital', 'decathlon', 'ikea', 'tata cliq', 'lifestyle', 'westside', 'pantaloons', 'zudio', 'shoppers stop', 'lenskart']],
-  ['Bills & utilities', ['airtel', 'jio', 'vodafone', 'vi', 'bsnl', 'electricity', 'tsspdcl', 'tgspdcl', 'bescom', 'tneb', 'msedcl', 'apspdcl', 'water', 'gas', 'lpg', 'indane', 'bharat gas', 'hp gas', 'act fibernet', 'broadband', 'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'mobile bill']],
-  ['Entertainment', ['netflix', 'spotify', 'hotstar', 'jiohotstar', 'prime video', 'primevideo', 'bookmyshow', 'pvr', 'inox', 'youtube', 'zee5', 'sonyliv', 'apple music', 'steam', 'playstation']],
+  ['Bills & utilities', ['airtel', 'jio', 'vodafone', 'vi', 'bsnl', 'electricity', 'tsspdcl', 'tgspdcl', 'bescom', 'tneb', 'msedcl', 'apspdcl', 'water', 'gas', 'lpg', 'indane', 'bharat gas', 'hp gas', 'act fibernet', 'atria convergence', 'bharat connect', 'bbps', 'broadband', 'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'mobile bill']],
+  ['Entertainment', ['netflix', 'spotify', 'hotstar', 'jiohotstar', 'prime video', 'primevideo', 'bookmyshow', 'pvr', 'inox', 'youtube', 'zee5', 'sonyliv', 'apple music', 'apple media', 'apple med', 'district movies', 'steam', 'playstation']],
   ['Health', ['pharmacy', 'apollo', 'medplus', '1mg', 'tata 1mg', 'pharmeasy', 'hospital', 'clinic', 'diagnostic', 'diagnostics', 'netmeds', 'lab', 'medical', 'dental', 'cult.fit', 'cultfit', 'gym']],
   ['Education', ['school', 'college', 'university', 'tuition', 'udemy', 'coursera', 'byju', 'unacademy', 'books']],
   ['Personal care', ['salon', 'urban company', 'urbanclap', 'spa', 'barber']],
@@ -414,7 +421,7 @@ const BUILTIN = [
   ['EMI & loans', ['emi', 'loan', 'bajaj fin', 'bajaj finance', 'home loan', 'car loan']],
   ['Investments', ['zerodha', 'groww', 'mutual fund', 'sip', 'nps', 'ppf', 'indian clearing corp', 'kuvera', 'coin by zerodha', 'upstox', 'angel one', 'smallcase', 'fixed deposit', 'recurring deposit', 'rd instal', 'fd booking']],
   ['Cash', ['atm', 'cash wdl', 'cash withdrawal', 'atw', 'nwd', 'cash wd']],
-  ['Fees & charges', ['charges', 'chgs', 'chg', 'gst', 'annual fee', 'penalty', 'late fee', 'sms alert', 'service charge', 'finance charge', 'interest charged', 'markup fee', 'surcharge']]
+  ['Fees & charges', ['charges', 'chgs', 'chg', 'gst', 'annual fee', 'penalty', 'late fee', 'sms alert', 'service charge', 'finance charge', 'interest charged', 'markup fee', 'surcharge', 'uidai']]
 ];
 const TRANSFER = /credit ?card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbill|\bcred\b|cred club|payment received|thank you for (your )?payment|bbps payment received|(card|\bcc\b).*autopay|autopay.*(card|\bcc\b)|auto debit.*card|\bto self\b|\bself transfer\b|own account|sweep (in|out)/i;
 const INCOME = /salary|\bsal\b|\binterest\b|int\.? ?pd|int\.? credit|dividend|cashback|refund|reversal|reward/i;
@@ -455,7 +462,9 @@ function isOwn(t, own) {
   const m = String(t.merchant || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 1);
   if (!m.length || !m.some(w => w.length >= 4)) return false;
   // Two of your names, or your whole name: a payee shown only as "Kumar" or "Asha" is often someone else.
-  return (own.names || []).some(n => { const nw = n.split(' '); return m.every(w => nw.includes(w)) && (m.length >= 2 || nw.length === 1); });
+  // Banks cut long names short, so the last word may be the start of one of yours: VADLAMANI SIDDHARTH.
+  const has = (nw, w, last) => nw.includes(w) || (last && w.length >= 5 && nw.some(x => x.length > w.length && x.startsWith(w)));
+  return (own.names || []).some(n => { const nw = n.split(' '); return m.every((w, i) => has(nw, w, i === m.length - 1)) && (m.length >= 2 || nw.length === 1); });
 }
 // Payees shown by one word of your name (banks often cut a name to one word). They are not counted as you
 // until you say so, because "Kumar" alone is often someone else. Returns [{word, n}], most frequent first.
@@ -480,8 +489,8 @@ function ruleMatches(r, s) {
 }
 // First match wins: your rules, then your own accounts, then other transfers, then the built-in list.
 function categorise(t, rules, own) {
-  const s = (t.desc + ' ' + (t.merchant || '')).toLowerCase();
-  for (const r of rules || []) if (ruleMatches(r, s)) return { cat: r.cat, by: 'rule' };
+  const raw = (t.desc + ' ' + (t.merchant || '')).toLowerCase(), s = unglue(raw);
+  for (const r of rules || []) if (ruleMatches(r, raw) || ruleMatches(r, s)) return { cat: r.cat, by: 'rule' };
   if (isOwn(t, own)) return { cat: 'Transfers', by: 'own' };
   if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
   if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b/.test(s)) return { cat: 'Income', by: 'auto' };
