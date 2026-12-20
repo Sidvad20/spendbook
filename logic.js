@@ -463,8 +463,11 @@ function isOwn(t, own) {
   if (!m.length || !m.some(w => w.length >= 4)) return false;
   // Two of your names, or your whole name: a payee shown only as "Kumar" or "Asha" is often someone else.
   // Banks cut long names short, so the last word may be the start of one of yours: VADLAMANI SIDDHARTH.
-  const has = (nw, w, last) => nw.includes(w) || (last && w.length >= 5 && nw.some(x => x.length > w.length && x.startsWith(w)));
-  return (own.names || []).some(n => { const nw = n.split(' '); return m.every((w, i) => has(nw, w, i === m.length - 1)) && (m.length >= 2 || nw.length === 1); });
+  // After two whole names even three letters will do: SIDDHARTHA SAGAR VAD.
+  const has = (nw, w, last) => nw.includes(w) || (last && w.length >= (m.length >= 3 ? 3 : 5) && nw.some(x => x.length > w.length && x.startsWith(w)));
+  // Some apps glue the name into one handle: vadlamanisiddhartha. Two of your names in a row count.
+  const glued = nw => m.length === 1 && nw.some((a, i) => nw.some((b, j) => i !== j && m[0].startsWith(a + b)));
+  return (own.names || []).some(n => { const nw = n.split(' '); return glued(nw) || (m.every((w, i) => has(nw, w, i === m.length - 1)) && (m.length >= 2 || nw.length === 1)); });
 }
 // Payees shown by one word of your name (banks often cut a name to one word). They are not counted as you
 // until you say so, because "Kumar" alone is often someone else. Returns [{word, n}], most frequent first.
@@ -494,7 +497,7 @@ function categorise(t, rules, own) {
   if (isOwn(t, own)) return { cat: 'Transfers', by: 'own' };
   if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
   if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b/.test(s)) return { cat: 'Income', by: 'auto' };
-  if (/^(td|rd)\b|term deposit|recurring deposit/.test(s.trim())) return { cat: 'Investments', by: 'auto' };
+  if (/^((mbb|mob|inb)[- ])?(td|rd)\b|term deposit|recurring deposit/.test(s.trim())) return { cat: 'Investments', by: 'auto' };
   for (const [cat, res] of BUILT) if (res.some(re => re.test(s))) return { cat, by: 'auto' };
   if (t.dir === 'in' && INCOME.test(s)) return { cat: 'Income', by: 'auto' };
   return { cat: '', by: '' };

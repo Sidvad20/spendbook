@@ -253,7 +253,7 @@ function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(p&&Array.is
 // Payee names lost their city and web address (NETFLIX.COM MUMBAI is Netflix). Names saved before that are redone once.
 // When payee names or built-in categories improve, rows you already imported are tidied once on the next open.
 // Categories you picked yourself are kept. Bump NV with each such change.
-const NV=3;
+const NV=4;
 function tidyNames(){if((S.nv||0)>=NV)return;for(const t of S.txns)if(!t.manual){const m=SB.merchantOf(t.desc);t.merchant=m.name;t.mkey=m.key}recategorise();S.nv=NV;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 /* Every item carries u, the time it last changed, so sync keeps the latest edit of each one. Rather than stamp it
    wherever something is edited, save() compares each item with how it looked at the last save. */
