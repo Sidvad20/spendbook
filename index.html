@@ -37,10 +37,10 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #title{flex:1;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;min-width:0}
 #status{font-size:14px;color:var(--mute);padding-bottom:4px}
 #status:empty{display:none}
-.stack{display:grid;gap:36px}
+.stack{display:grid;gap:48px}
 /* A section is a page of the book: a heading on a heavier rule, then ruled lines. No boxes. */
 .card{padding:0}
-.card.flush,.todo{padding:0}
+.card.flush{padding:0}
 .plain{padding:4px 0}
 h2{font-size:19px;font-weight:650;font-stretch:87%;color:var(--ink);margin:0 0 4px;padding-bottom:8px;border-bottom:1.5px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline;gap:10px;letter-spacing:0}
 h2 small{font-weight:450;font-size:14px;font-stretch:100%;color:var(--mute)}
@@ -103,8 +103,6 @@ input:focus,select:focus{outline:none;border-color:var(--acc)}
 .track i{display:block;height:100%;background:var(--bar);transform-origin:left;animation:grow .6s var(--ease) both}
 .track.near i{background:var(--warn)}.track.over i{background:var(--bad)}
 .near-t{color:var(--warn)}.over-t{color:var(--bad)}
-.share{display:flex;gap:2px;height:18px;margin:14px 0 4px}
-.share i{display:block;background:var(--bar);min-width:2px;animation:fade .5s both}
 .trend{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;align-items:end;height:150px;padding-top:18px;border-bottom:1px solid var(--line)}
 .trend div{position:relative;z-index:1;display:grid;gap:6px;align-content:end;justify-items:center;height:100%;font-size:14px;color:var(--mute)}
 .trend i{display:block;width:100%;max-width:34px;background:var(--track);min-height:3px;transform-origin:bottom;animation:rise .6s var(--ease) both}
@@ -114,17 +112,17 @@ input:focus,select:focus{outline:none;border-color:var(--acc)}
 .trend .avg{position:absolute;left:0;right:0;border-top:1px dashed var(--mute);z-index:0}
 /* Notes read like pencil marks in the margin: an arrow, then the sentence. */
 .notes{display:grid;margin:0;padding:0;list-style:none}
-.notes li{display:grid;grid-template-columns:22px 1fr;gap:6px;align-items:baseline;font-size:17px;line-height:1.35;padding:11px 0;border-bottom:1px solid var(--line)}
+.notes li{display:grid;grid-template-columns:22px 1fr;gap:6px;align-items:baseline;font-size:16px;line-height:1.35;padding:11px 0;border-bottom:1px solid var(--line)}
 .notes .ic{color:var(--mute);font-weight:700;font-stretch:75%;font-size:19px;line-height:1}
 .notes li.up .ic,.notes li.near .ic{color:var(--warn)}
 .notes li.over .ic{color:var(--bad)}
 .notes li.down .ic{color:var(--good)}
-.nudge{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0;min-height:0;font-size:16px;font-weight:450}
+/* Things to do sit on one quiet line, each a link, rather than a stack of warnings. */
+.todo{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 0;font-size:15px;color:var(--mute);margin:-28px 0 0}
+.todo button{background:none;border:0;border-radius:0;min-height:36px;padding:0;font-size:15px;font-weight:550;color:var(--acc)}
+.todo button+button::before{content:'·';color:var(--faint);font-weight:400;margin:0 10px}
+.morecats{background:none;border:0;border-radius:0;min-height:44px;padding:0;font-size:15px;font-weight:550;color:var(--acc)}
 
-.nudge>span{display:flex;align-items:baseline;gap:10px}
-.nudge .dot{width:7px;height:7px;background:var(--warn);flex:none;align-self:center}
-.nudge .go{color:var(--acc);font-weight:600;display:flex;align-items:center;gap:0}
-.nudge .go svg.i{width:16px;height:16px;stroke-width:2.2}
 /* The register: each day's date sits in the left gutter, past a red margin line. */
 .dayg{display:grid;grid-template-columns:58px 1fr;border-bottom:1px solid var(--line)}
 .dayg .d{padding:12px 10px 0 0;border-right:1.5px solid var(--margin);display:grid;align-content:start;justify-items:start;line-height:1}
@@ -138,12 +136,12 @@ input:focus,select:focus{outline:none;border-color:var(--acc)}
 .tx b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tx small{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tx .amt{text-align:right;font-weight:650;font-stretch:87%;font-size:18px;white-space:nowrap}
-.tx .chip{text-align:right}
+.tx .chip{grid-column:1/-1}
 .chip{font-size:13px;color:var(--mute)}
 .chip.none{color:var(--warn)}
-.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.filters input{grid-column:1/-1;padding-left:40px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8299' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 13px center/18px}
-.filters select{font-size:15px}
+.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 22px}
+.filters input{grid-column:1/-1;margin-bottom:4px;padding-left:40px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8299' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 13px center/18px}
+.filters select{font-size:15px;font-weight:550;background-color:transparent;border:0;border-radius:0;min-height:36px;padding:0 22px 0 0;background-position:right 0 center;background-size:16px;text-overflow:ellipsis}
 .summary{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:0 0 2px;padding-bottom:10px;border-bottom:1.5px solid var(--ink)}
 .summary b{color:var(--ink);font-weight:650;font-stretch:87%;font-size:17px;font-variant-numeric:tabular-nums}
 #txlist .hint{margin:8px 0 0}
@@ -209,11 +207,12 @@ details[open]>summary::after{content:' −'}
 .budget .sub{display:block;font-size:14px;font-weight:420}
 .budget input{text-align:right;font-variant-numeric:tabular-nums;font-weight:650;font-stretch:87%;font-size:18px}
 .budget .track{grid-column:1/-1}
-.rec{display:grid;grid-template-columns:1fr auto;gap:1px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.rec{display:grid;grid-template-columns:1fr auto 34px;gap:1px 10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .rec>span:first-child{font-weight:550}
 .rec small{color:var(--mute);font-size:14px}
 .rec .num{text-align:right;font-weight:650;font-stretch:87%;font-size:18px}
-.rec .hide.btn{grid-column:2;justify-self:end;min-height:0;padding:0;font-size:14px;font-weight:450;color:var(--mute)}
+.rec .x{grid-column:3;grid-row:1/3}
+.rec small{grid-column:1/3}
 .muted{opacity:.55}
 label.btn{border:1px solid var(--ink);border-radius:8px;min-height:46px;cursor:pointer;font-weight:600}
 .acts{display:flex;flex:none}
@@ -298,7 +297,7 @@ const recKey=r=>r.key+'|'+Math.round(r.amt);
 const recurring=()=>SB.detectRecurring(S.txns,latestDate()).filter(r=>!S.hiddenRec.includes(recKey(r)));
 
 /* ---------- ui state ---------- */
-let tab='overview',month=null,F={q:'',cat:'*',acc:'*',month:''},limit=200,armed=null;
+let allCats=false,tab='overview',month=null,F={q:'',cat:'*',acc:'*',month:''},limit=200,armed=null;
 function latestYm(){return latestDate().slice(0,7)||todayYm()}
 let toastT=null;
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -338,15 +337,11 @@ function emptyHtml(){
     '<button class="btn pri" data-act="import" type="button">Import a statement</button><button class="btn ghost" data-act="man-open" type="button">Add a spend by hand</button>'+
     '<div class="steps"><div><b>1</b>Download a CSV, Excel or PDF statement</div><div><b>2</b>Import it here. It is read on this phone and never uploaded</div><div><b>3</b>See where your money goes, month by month</div></div></div>';
 }
-function dupNudge(){
-  const n=SB.findDuplicates(S.txns).length;
-  return n?'<button class="nudge" type="button" data-act="dups-open"><span><i class="dot"></i>'+n+' possible duplicate'+(n===1?'':'s')+'</span><span class="go">Review'+svg(G.go)+'</span></button>':'';
-}
-function backupNudge(){
-  const b=S.backup,changed=!b||S.changedAt>b.at;
-  if(!S.txns.length||!changed)return '';
-  if(b&&daysSince(b.at)<7)return '';
-  return '<button class="nudge" type="button" data-act="backup-open"><span><i class="dot"></i>'+(b?'Last backup '+daysSince(b.at)+' days ago':'Your data is only on this phone')+'</span><span class="go">Back up'+svg(G.go)+'</span></button>';
+// A backup is due when something changed and the last one is a week old, or there never was one.
+function backupDue(){
+  const b=S.backup;
+  if(!S.txns.length||(b&&S.changedAt<=b.at))return false;
+  return !b||daysSince(b.at)>=7;
 }
 function viewOverview(){
   if(!S.txns.length)return emptyHtml();
@@ -363,26 +358,28 @@ function viewOverview(){
   }
   const net=T.income-T.spent-(T.invested||0);
   h+='<div class="stats"><div><small>Income</small><b>'+inr(T.income)+'</b></div><div><small>Invested</small><b>'+inr(T.invested||0)+'</b></div><div><small>'+(net>=0?'Saved':'Short')+'</small><b'+(net<0?' class="over-t"':'')+'>'+inr(Math.abs(net))+'</b></div></div></div>';
-  const N=SB.budgetNotes(B).slice(0,2).concat(SB.insights(S.txns,month,asOf)).slice(0,4);
+  const N=SB.budgetNotes(B).slice(0,2).concat(SB.insights(S.txns,month,asOf)).slice(0,2);
   if(N.length)h+='<div class="card"><ul class="notes">'+N.map(n=>'<li class="'+n.tone+'"><span class="ic" aria-hidden="true">'+(n.tone==='up'||n.tone==='near'||n.tone==='over'?'↑':n.tone==='down'?'↓':'–')+'</span><span>'+esc(n.text)+'</span></li>').join('')+'</ul></div>';
-  const todo=(T.uncat?'<button class="nudge" type="button" data-act="see-uncat"><span><i class="dot"></i>'+T.uncat+' without a category'+(T.unsortedIn?', so '+inr(T.unsortedIn)+' coming in is not counted as income yet':'')+'</span><span class="go">Sort'+svg(G.go)+'</span></button>':'')+dupNudge()+backupNudge();
-  if(todo)h+='<div class="card todo">'+todo+'</div>';
+  const nd=SB.findDuplicates(S.txns).length,bk=backupDue();
+  const todo=(T.uncat?'<button type="button" data-act="see-uncat">Sort '+T.uncat+(T.unsortedIn?' ('+inr(T.unsortedIn)+' in)':'')+'</button>':'')+
+    (nd?'<button type="button" data-act="dups-open">'+nd+' duplicate'+(nd===1?'':'s')+'</button>':'')+(bk?'<button type="button" data-act="backup-open">Back up</button>':'');
+  if(todo)h+='<div class="todo">'+todo+'</div>';
   if(T.cats.length){
     const max=Math.max(1,...T.cats.map(c=>c.amt));
-    const tot=T.cats.reduce((x,c)=>x+Math.max(0,c.amt),0)||1,pos=T.cats.filter(c=>c.amt>0);
-    h+='<div class="card"><h2>Where it went<small>'+T.cats.length+' categor'+(T.cats.length===1?'y':'ies')+'</small></h2><div class="share" aria-hidden="true">'+pos.map((c,i)=>'<i style="flex:'+c.amt+';opacity:'+Math.max(.14,1-i*.17).toFixed(2)+'"></i>').join('')+'</div>'+T.cats.map(c=>{
+    const tot=T.cats.reduce((x,c)=>x+Math.max(0,c.amt),0)||1;
+    // The five biggest categories, and the rest a tap away.
+    const shownCats=allCats||T.cats.length<=6?T.cats:T.cats.slice(0,5);
+    h+='<div class="card"><h2>Where it went</h2>'+shownCats.map(c=>{
       const b=bmap[c.cat],w=b?Math.min(100,b.pct):Math.max(2,Math.round(Math.max(0,c.amt)/max*100));
-      return '<button class="cat" type="button" data-act="see-cat" data-cat="'+esc(c.cat||'__none')+'"><span class="body"><span class="top"><span>'+esc(catName(c.cat))+'</span><span><b class="num">'+inr(c.amt)+'</b>'+(b?' <small class="'+(b.state==='ok'?'':b.state+'-t')+'">of '+inr(b.limit)+'</small>':' <small>'+Math.round(Math.max(0,c.amt)/tot*100)+'%</small>')+'</span></span><span class="track '+(b?b.state:'')+'"><i style="width:'+w+'%"></i></span></span></button>'}).join('')+'</div>';
+      return '<button class="cat" type="button" data-act="see-cat" data-cat="'+esc(c.cat||'__none')+'"><span class="body"><span class="top"><span>'+esc(catName(c.cat))+'</span><span><b class="num">'+inr(c.amt)+'</b>'+(b?' <small class="'+(b.state==='ok'?'':b.state+'-t')+'">of '+inr(b.limit)+'</small>':' <small>'+Math.round(Math.max(0,c.amt)/tot*100)+'%</small>')+'</span></span><span class="track '+(b?b.state:'')+'"><i style="width:'+w+'%"></i></span></span></button>'}).join('')+
+      (shownCats.length<T.cats.length?'<button class="morecats" type="button" data-act="cats-all">'+(T.cats.length-shownCats.length)+' more</button>':'')+'</div>';
   }else h+='<div class="card"><p class="sub">No spending in '+fmtMonth(month)+'.</p></div>';
-  const R=recurring().filter(r=>r.active&&r.next>=latestDate()).sort((a,b)=>a.next.localeCompare(b.next)).slice(0,4);
-  if(R.length)h+='<div class="card flush"><h2>Coming up</h2>'+R.map(r=>'<div class="line"><span class="lead"><span class="date"><b>'+(+r.next.slice(8,10))+'</b><small>'+MON[+r.next.slice(5,7)-1]+'</small></span><span>'+esc(r.name)+'<span class="sub">'+esc(r.kind)+'</span></span></span><span class="num">'+inr(r.amt)+'</span></div>').join('')+'</div>';
   const ms=[];for(let i=5;i>=0;i--){const ym=addMonth(month,-i);ms.push({ym,v:Math.max(0,SB.monthTotals(S.txns,ym).spent)})}
   const mx=Math.max(1,...ms.map(m=>m.v)),past=ms.filter(m=>m.v&&m.ym!==month),avg=past.length?past.reduce((x,m)=>x+m.v,0)/past.length:0,BH=88;
   const k=v=>v>=100000?(v/100000).toFixed(1).replace(/\.0$/,'')+'L':v>=1000?Math.round(v/1000)+'k':Math.round(v);
   h+='<div class="card"><h2>Six months'+(avg?'<small>Usual ₹'+k(avg)+'</small>':'')+'</h2><div class="trend" role="img" aria-label="Spending over the last six months">'+
     (avg?'<span class="avg" style="bottom:'+(23+Math.round(avg/mx*BH))+'px"></span>':'')+
     ms.map((m,i)=>'<div class="'+(m.ym===month?'on':'')+'"><span class="num">'+(m.v?k(m.v):'')+'</span><i style="height:'+Math.max(3,Math.round(m.v/mx*BH))+'px;animation-delay:'+i*40+'ms"></i>'+MON[+m.ym.slice(5,7)-1]+'</div>').join('')+'</div></div>';
-  if(T.top.length)h+='<div class="card flush"><h2>Top payees</h2>'+T.top.map((m,i)=>'<div class="line"><span class="lead"><span class="rank">'+(i+1)+'</span><span>'+esc(m.name)+'</span></span><span class="num">'+inr(m.amt)+'</span></div>').join('')+'</div>';
   return h+'</div>';
 }
 
@@ -395,13 +392,13 @@ function filtered(){
 }
 function txRow(t){
   return '<button class="tx" type="button" data-act="tx" data-id="'+esc(t.id)+'"><b>'+esc(t.merchant||t.desc)+'</b><span class="amt'+(t.dir==='in'?' in':'')+'">'+signedHtml(t)+'</span>'+
-    '<small>'+esc(t.desc)+'</small><span class="chip'+(t.cat?'':' none')+'">'+esc(catName(t.cat))+'</span></button>';
+    '<span class="chip'+(t.cat?'':' none')+'">'+esc(catName(t.cat))+'</span></button>';
 }
 function listHtml(){
   const L=filtered();
   if(!L.length)return '<p class="sub plain">Nothing matches.</p>';
   const keep=t=>t.cat!=='Transfers'||F.cat==='Transfers',out=L.filter(t=>t.dir==='out'&&keep(t)).reduce((s,t)=>s+t.amt,0),inn=L.filter(t=>t.dir==='in'&&keep(t)).reduce((s,t)=>s+t.amt,0);
-  let h='<div class="summary"><span><b>'+L.length+'</b> transaction'+(L.length===1?'':'s')+'</span><span>Out <b>'+inr(out)+'</b></span><span>In <b>'+inr(inn)+'</b></span></div>'+(F.cat!=='Transfers'?'<p class="hint" style="margin:4px 4px 0">Totals leave out transfers between your accounts.</p>':'');
+  let h='<div class="summary"'+(F.cat!=='Transfers'?' title="Totals leave out transfers between your accounts"':'')+'><span><b>'+L.length+'</b> transaction'+(L.length===1?'':'s')+'</span><span>Out <b>'+inr(out)+'</b></span><span>In <b>'+inr(inn)+'</b></span></div>';
   let day='',buf='',dayOut=0;
   const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   // Each day is one entry in the register: the date in the gutter, the day's spend under it, its rows to the right.
@@ -414,10 +411,10 @@ function listHtml(){
 function viewTxns(){
   if(!S.txns.length)return emptyHtml();
   const months=[...new Set(S.txns.map(t=>t.date.slice(0,7)))].sort().reverse();
-  return '<div class="stack"><div class="filters"><input id="f-q" type="search" placeholder="Search payee, note or amount" value="'+esc(F.q)+'" autocomplete="off">'+
-    '<select id="f-cat" aria-label="Category"><option value="*">All categories</option><option value="__none"'+(F.cat==='__none'?' selected':'')+'>Uncategorised</option>'+SB.CATS.map(c=>'<option'+(F.cat===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'+
-    '<select id="f-month" aria-label="Month"><option value="">All months</option>'+months.map(m=>'<option value="'+m+'"'+(F.month===m?' selected':'')+'>'+fmtMonth(m)+'</option>').join('')+'</select>'+
-    (S.accounts.length>1?'<select id="f-acc" aria-label="Account" style="grid-column:1/-1"><option value="*">All accounts</option>'+S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(F.acc===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select>':'')+
+  return '<div class="stack" style="gap:22px"><div class="filters"><input id="f-q" type="search" placeholder="Search" value="'+esc(F.q)+'" autocomplete="off">'+
+    '<select id="f-cat" aria-label="Category"><option value="*">Category</option><option value="__none"'+(F.cat==='__none'?' selected':'')+'>Uncategorised</option>'+SB.CATS.map(c=>'<option'+(F.cat===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'+
+    '<select id="f-month" aria-label="Month"><option value="">Month</option>'+months.map(m=>'<option value="'+m+'"'+(F.month===m?' selected':'')+'>'+fmtMonth(m)+'</option>').join('')+'</select>'+
+    (S.accounts.length>1?'<select id="f-acc" aria-label="Account"><option value="*">Account</option>'+S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(F.acc===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select>':'')+
     '</div><div id="txlist">'+listHtml()+'</div></div>';
 }
 function openTx(id){
@@ -453,7 +450,7 @@ function addRule(match,cat){
 function viewPlan(){
   if(!S.txns.length&&!Object.keys(S.budgets).length)return emptyHtml();
   const ym=month||latestYm(),T=SB.monthTotals(S.txns,ym),B=SB.budgetStatus(T,S.budgets,ym,asOfFor(ym));
-  let h='<div class="stack"><div class="card"><h2 class="t">Monthly budgets</h2><p class="sub" style="margin-bottom:8px">Spendbook warns you on Home when a category passes 80% of its budget or is on pace to go over.</p>';
+  let h='<div class="stack"><div class="card"><h2 class="t">Monthly budgets</h2>';
   const row=(k,label)=>{const b=B.find(x=>x.cat===k);return '<div class="budget"><span>'+esc(label)+(b?'<span class="sub '+(b.state==='ok'?'':b.state+'-t')+'">'+inr(b.spent)+' in '+MON[+ym.slice(5,7)-1]+' · '+b.pct+'%</span>':'')+'</span><input inputmode="numeric" data-budget="'+esc(k)+'" value="'+(S.budgets[k]||'')+'" placeholder="₹" aria-label="Budget for '+esc(label)+'"><button class="x" type="button" data-act="del-budget" data-cat="'+esc(k)+'" aria-label="Remove">'+svg(G.x)+'</button>'+(b?'<span class="track '+b.state+'"><i style="width:'+Math.min(100,b.pct)+'%"></i></span>':'')+'</div>'};
   const keys=Object.keys(S.budgets).filter(k=>S.budgets[k]>0);
   h+=keys.filter(k=>k==='*').map(k=>row(k,'Whole month')).join('')+keys.filter(k=>k!=='*').sort((a,b)=>SB.CATS.indexOf(a)-SB.CATS.indexOf(b)).map(k=>row(k,k)).join('');
@@ -464,10 +461,10 @@ function viewPlan(){
   h+='</div>';
   const R=recurring(),on=R.filter(r=>r.active),off=R.filter(r=>!r.active);
   h+='<div class="card"><h2 class="t">Recurring payments</h2>';
-  if(!R.length)h+='<p class="sub">None found yet. Spendbook spots subscriptions, rent, EMIs and SIPs once it has two or three months of statements.</p>';
+  if(!R.length)h+='<p class="sub" style="margin-top:10px">None yet. They show up after two or three months of statements.</p>';
   else{
-    h+='<p class="sub" style="margin-bottom:6px">About <b>'+inr(on.reduce((s,r)=>s+r.monthly,0))+'</b> a month across '+on.length+' payment'+(on.length===1?'':'s')+'.</p>';
-    const recRow=r=>'<div class="rec"><span>'+esc(r.name)+'</span><span class="num">'+inr(r.amt)+'</span><small>'+r.kind+' · '+r.period+(r.active?' · next '+fmtDay(r.next):' · last '+fmtDay(r.last))+'</small><button class="btn sm ghost hide" type="button" data-act="hide-rec" data-key="'+esc(recKey(r))+'">Not recurring</button></div>';
+    h=h.replace(/Recurring payments<\/h2>$/,'Recurring payments<small>'+inr(on.reduce((s,r)=>s+r.monthly,0))+' a month</small></h2>');
+    const recRow=r=>'<div class="rec"><span>'+esc(r.name)+'</span><span class="num">'+inr(r.amt)+'</span><small>'+r.kind+(r.period==='monthly'?'':' · '+r.period)+(r.active?' · next '+fmtDay(r.next):' · last '+fmtDay(r.last))+'</small><button class="x" type="button" data-act="hide-rec" data-key="'+esc(recKey(r))+'" aria-label="Not recurring" title="Not recurring">'+svg(G.x)+'</button></div>';
     h+=on.map(recRow).join('');
     if(off.length)h+='<details style="margin-top:8px"><summary class="sub">Stopped ('+off.length+')</summary><div class="muted">'+off.map(recRow).join('')+'</div></details>';
   }
@@ -478,32 +475,30 @@ function viewPlan(){
 /* ---------- more ---------- */
 function viewMore(){
   let h='<div class="stack">';
-  h+=dataCard()+syncCard();
   h+='<div class="card"><h2 class="t">Accounts</h2>';
-  h+=S.accounts.length?S.accounts.map(a=>{const n=S.txns.filter(t=>t.acc===a.id).length;return '<div class="line"><span>'+esc(a.name)+'<span class="sub">'+kindName(a.kind)+' · '+n+' transaction'+(n===1?'':'s')+'</span></span><span class="acts"><button class="btn sm ghost" type="button" data-act="ren-acc" data-id="'+esc(a.id)+'">Edit</button><button class="btn sm ghost danger" type="button" data-act="del-acc" data-id="'+esc(a.id)+'">Delete</button></span></div>'}).join(''):'<p class="sub">Accounts are added when you import a statement or add a spend by hand.</p>';
-  if(S.txns.length){const n=SB.findDuplicates(S.txns).length;
-    h+='<div class="line"><span>Duplicates<span class="sub">'+(n?n+' transaction'+(n===1?' looks':'s look')+' imported twice':'None found')+'</span></span>'+(n?'<button class="btn sm" type="button" data-act="dups-open">Review</button>':'')+'</div>'}
-  h+='</div><div class="card"><h2 class="t">Rules</h2><p class="sub" style="margin-bottom:6px">A rule puts every transaction whose description contains the words into a category. Your rules come before the built-in list, and the newest wins.</p>';
-  h+=S.rules.length?S.rules.map(r=>'<div class="line"><span>'+esc(r.match)+'<span class="sub">'+esc(r.cat)+'</span></span><button class="btn sm ghost danger" type="button" data-act="del-rule" data-id="'+esc(r.id)+'">Remove</button></div>').join(''):'<p class="sub">No rules yet. Change a transaction’s category and Spendbook offers to make one.</p>';
-  h+='<div class="stack" style="gap:8px;margin-top:10px"><input id="r-match" aria-label="Description contains" placeholder="Description contains, e.g. swiggy" autocapitalize="off" autocomplete="off"><div class="row2"><select id="r-cat" aria-label="Category">'+catOptions('Food & dining')+'</select><button class="btn" type="button" data-act="add-rule">Add rule</button></div></div></div>';
-  h+='<div class="card"><h2 class="t">You</h2><p class="sub" style="margin-bottom:6px">Money moved between these counts as Transfers, not spending. Spendbook picks them up from each statement.</p>';
+  h+=S.accounts.length?S.accounts.map(a=>{const n=S.txns.filter(t=>t.acc===a.id).length;return '<div class="line"><span>'+esc(a.name)+'<span class="sub">'+kindName(a.kind)+' · '+n+' transaction'+(n===1?'':'s')+'</span></span><button class="btn sm ghost" type="button" data-act="ren-acc" data-id="'+esc(a.id)+'">Edit</button></div>'}).join(''):'<p class="sub">Accounts are added when you import a statement or add a spend by hand.</p>';
+  {const n=S.txns.length?SB.findDuplicates(S.txns).length:0;
+    if(n)h+='<div class="line"><span>Duplicates<span class="sub">'+n+' look'+(n===1?'s':'')+' imported twice</span></span><button class="btn sm ghost" type="button" data-act="dups-open">Review</button></div>'}
+  h+='</div><div class="card"><h2 class="t">Rules</h2>';
+  h+=S.rules.length?S.rules.map(r=>'<div class="line"><span>'+esc(r.match)+'<span class="sub">'+esc(r.cat)+'</span></span><button class="btn sm ghost danger" type="button" data-act="del-rule" data-id="'+esc(r.id)+'">Remove</button></div>').join(''):'<p class="sub" style="margin-top:10px">Change a spend’s category and Spendbook offers to make one.</p>';
+  h+='<div class="stack" style="gap:8px;margin-top:10px"><input id="r-match" aria-label="Description contains" placeholder="Words to match, e.g. swiggy" autocapitalize="off" autocomplete="off"><div class="row2"><select id="r-cat" aria-label="Category">'+catOptions('Food & dining')+'</select><button class="btn" type="button" data-act="add-rule">Add rule</button></div></div></div>';
+  h+='<div class="card"><h2 class="t">You<small>Money between these is a transfer</small></h2>';
   const ownRow=(kind,v,label)=>'<div class="line"><span>'+esc(label)+'</span><button class="btn sm ghost danger" type="button" data-act="del-own" data-kind="'+kind+'" data-v="'+esc(v)+'">Remove</button></div>';
   h+=S.own.names.map(n=>ownRow('names',n,ownLabel({names:[n]}))).join('')+S.own.accts.map(a=>ownRow('accts',a,ownLabel({accts:[a]}))).join('');
-  if(!S.own.names.length&&!S.own.accts.length)h+='<p class="sub">Nothing yet.</p>';
   SB.ownHints(S.txns,S.own).slice(0,2).forEach(x=>{h+='<div class="line"><span>Also you? <b>'+esc(ownLabel({names:[x.word]}))+'</b><br><span class="sub">'+x.n+' transfer'+(x.n===1?'':'s')+' show only this part of your name</span></span><button class="btn sm" type="button" data-act="own-hint" data-v="'+esc(x.word)+'">That’s me</button></div>'});
   h+='<div class="row2" style="margin-top:8px"><input id="own-v" aria-label="Your name or account number" placeholder="Name or account number" autocomplete="off"><button class="btn" type="button" data-act="add-own">Add</button></div></div>';
   if(S.imports.length){
-    h+='<div class="card"><h2 class="t">Imports</h2>'+S.imports.slice().reverse().slice(0,20).map(i=>'<div class="line"><span>'+esc(i.file)+'<span class="sub">'+esc((acct(i.acc)||{}).name||'Deleted account')+' · '+i.n+' added'+(i.from?' · '+fmtDate(i.from)+' to '+fmtDate(i.to):'')+'</span></span><button class="btn sm ghost" type="button" data-act="undo-imp" data-id="'+esc(i.id)+'">Undo</button></div>').join('')+'</div>';
+    h+='<div class="card"><h2 class="t">Imports</h2>'+S.imports.slice().reverse().slice(0,10).map(i=>'<div class="line"><span>'+esc(i.file)+'<span class="sub">'+esc((acct(i.acc)||{}).name||'Deleted account')+' · '+i.n+' added'+(i.from?' · '+fmtDate(i.from)+' to '+fmtDate(i.to):'')+'</span></span><button class="btn sm ghost" type="button" data-act="undo-imp" data-id="'+esc(i.id)+'">Undo</button></div>').join('')+'</div>';
   }
-  h+='<button class="btn ghost danger wide" type="button" data-act="erase">Erase all data</button></div>';
+  h+=dataCard()+syncCard()+'<button class="btn ghost danger wide" type="button" data-act="erase">Erase all data</button></div>';
   return h;
 }
 let persisted=null;
 function dataCard(){
   const b=S.backup;
-  let h='<div class="card"><h2 class="t">Your data</h2><p class="sub" style="margin-bottom:10px">Everything stays on this phone and statements are never uploaded. To keep a copy safe or move to another phone, save an encrypted backup to Google Drive, iCloud or Files, and restore it there.</p>';
-  h+='<div class="line"><span>Last backup<span class="sub">'+(b?fmtDate(new Date(b.at).toISOString().slice(0,10))+' · '+b.n+' transactions'+(b.enc?' · encrypted':''):'Never')+'</span></span><button class="btn sm pri" type="button" data-act="backup-open">Back up</button></div>';
-  if(persisted!=null)h+='<div class="line"><span>Storage<span class="sub">'+(persisted?'Protected: the browser will not clear it to free space':'The browser may clear it if the phone runs low on space. Add Spendbook to your home screen and keep a backup.')+'</span></span></div>';
+  let h='<div class="card"><h2 class="t">Backup<small>Only on this phone</small></h2>';
+  h+='<div class="line"><span>Last backup<span class="sub">'+(b?fmtDate(new Date(b.at).toISOString().slice(0,10))+' · '+b.n+' transactions'+(b.enc?' · encrypted':''):'Never')+'</span></span><button class="btn sm ghost" type="button" data-act="backup-open">Back up</button></div>';
+  if(persisted===false)h+='<div class="line"><span>Storage<span class="sub">May be cleared if the phone runs low on space</span></span></div>';
   h+='<div class="row2" style="margin-top:8px"><label class="btn" style="text-align:center;display:grid;place-items:center">Restore<input id="restore" type="file" accept=".json,.spendbook,application/json" hidden></label><button class="btn" type="button" data-act="export-csv">Export CSV</button></div></div>';
   return h;
 }
@@ -663,14 +658,14 @@ const syncObj=()=>Object.assign(backupObj(),{changedAt:S.changedAt,gone:S.gone||
 function scheduleSync(){if(!Y.on||!token||Date.now()>=tokenExp)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(false),2500)}
 function setStatus(m){const s=$('#status');if(!s)return;s.innerHTML=m?(m==='Tap to sync'||m==='Sync failed'?'<button class="btn sm ghost" type="button" data-act="sync-now" style="min-height:0;padding:0;color:var(--mute)">'+esc(m)+'</button>':esc(m)):''}
 function syncCard(){
-  let h='<div class="card"><h2 class="t">Sync with Google Drive</h2>';
+  let h='<div class="card"><h2 class="t">Sync<small>Google Drive</small></h2>';
   if(!Y.on){
-    h+='<p class="sub" style="margin-bottom:10px">Keeps your phones in step through a hidden Spendbook folder in your own Google Drive, locked with a passphrase. Spendbook cannot see your other Drive files.</p>'+
-      '<label class="fld">Sync passphrase: the same on every phone, remembered on this one<input id="sy-p" type="password" autocomplete="new-password" autocapitalize="off"></label>'+
-      '<details style="margin-top:8px"'+(DEFAULT_CLIENT_ID?'':' open')+'><summary class="sub">Google client ID</summary><input id="sy-id" style="width:100%;margin-top:6px" aria-label="Google OAuth client ID" value="'+esc(Y.clientId||DEFAULT_CLIENT_ID)+'" placeholder="…apps.googleusercontent.com" autocapitalize="off" autocomplete="off"></details>'+
-      '<p class="err" id="sy-err">'+esc(Y.err)+'</p><button class="btn pri wide" type="button" data-act="sync-start" style="margin-top:6px">Connect Google Drive</button>';
+    h+='<p class="sub" style="margin:10px 0">Keeps your phones in step through a locked, hidden folder in your Drive.</p>'+
+      '<label class="fld">Passphrase, the same on every phone<input id="sy-p" type="password" autocomplete="new-password" autocapitalize="off"></label>'+
+      (DEFAULT_CLIENT_ID&&Y.clientId===DEFAULT_CLIENT_ID?'':'<details style="margin-top:8px"'+(DEFAULT_CLIENT_ID?'':' open')+'><summary class="sub">Google client ID</summary><input id="sy-id" style="width:100%;margin-top:6px" aria-label="Google OAuth client ID" value="'+esc(Y.clientId||DEFAULT_CLIENT_ID)+'" placeholder="…apps.googleusercontent.com" autocapitalize="off" autocomplete="off"></details>')+
+      '<p class="err" id="sy-err">'+esc(Y.err)+'</p><button class="btn wide" type="button" data-act="sync-start" style="margin-top:6px">Connect Google Drive</button>';
   }else{
-    h+='<div class="line"><span>Connected<span class="sub">'+(Y.at?'Last synced '+fmtDate(new Date(Y.at).toISOString().slice(0,10))+' '+new Date(Y.at).toTimeString().slice(0,5):'Not synced yet')+'</span></span><button class="btn sm pri" type="button" data-act="sync-now">Sync now</button></div>'+
+    h+='<div class="line"><span>Connected<span class="sub">'+(Y.at?'Last synced '+fmtDate(new Date(Y.at).toISOString().slice(0,10))+' '+new Date(Y.at).toTimeString().slice(0,5):'Not synced yet')+'</span></span><button class="btn sm ghost" type="button" data-act="sync-now">Sync now</button></div>'+
       (Y.err?'<p class="err">'+esc(Y.err)+'</p>':'')+
       '<button class="btn sm ghost danger" type="button" data-act="sync-off">Stop syncing on this phone</button>';
   }
@@ -730,11 +725,11 @@ function drawImport(msg){
   if(!IM)return;
   const head=sheetHead('Import a statement');
   if(IM.step==='pick'){
-    openSheet(head+'<button class="btn" type="button" data-act="man-open" style="width:100%;margin-bottom:6px">Add a spend by hand</button><p class="sub">Download a statement from your bank or card as CSV, Excel or PDF. It is read on this phone and never uploaded.</p>'+
+    openSheet(head+'<p class="sub">CSV, Excel or PDF from your bank or card. Read on this phone, never uploaded.</p>'+
       '<label class="fld">Account<select id="im-acc">'+S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(IM.acc===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'<option value="new"'+(IM.acc==='new'?' selected':'')+'>+ New account</option></select></label>'+
       '<div id="im-new"'+(IM.acc==='new'?'':' hidden')+'><div class="row2"><label class="fld">Name<input id="im-name" placeholder="e.g. HDFC savings" autocomplete="off"></label><label class="fld">Type<select id="im-kind">'+kindOptions('bank')+'</select></label></div></div>'+
       '<label class="fld">Statement file<input id="im-file" type="file" accept=".csv,.txt,.xls,.xlsx,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>'+
-      '<p class="err" id="im-err">'+esc(msg||'')+'</p>');
+      '<p class="err" id="im-err">'+esc(msg||'')+'</p><button class="btn ghost sm" type="button" data-act="man-open">Add a spend by hand instead</button>');
     $('#im-acc').addEventListener('change',e=>{IM.acc=e.target.value;$('#im-new').hidden=IM.acc!=='new'});
     $('#im-file').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)startRead(f)});
   }else if(IM.step==='password'){
@@ -923,11 +918,12 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
   const act=b.dataset.act,id=b.dataset.id;
   switch(act){
-    case 'tab':tab=b.dataset.tab;limit=200;render();scrollTo(0,0);break;
+    case 'tab':tab=b.dataset.tab;limit=200;allCats=false;render();scrollTo(0,0);break;
     case 'import':openImport();break;
     case 'close':closeSheet();render();break;
-    case 'm-prev':month=addMonth(month,-1);render();break;
-    case 'm-next':month=addMonth(month,1);render();break;
+    case 'm-prev':month=addMonth(month,-1);allCats=false;render();break;
+    case 'm-next':month=addMonth(month,1);allCats=false;render();break;
+    case 'cats-all':allCats=true;render();break;
     case 'see-uncat':F={q:'',cat:'__none',acc:'*',month};tab='txns';render();scrollTo(0,0);break;
     case 'see-cat':F={q:'',cat:b.dataset.cat,acc:'*',month};tab='txns';render();scrollTo(0,0);break;
     case 'more-tx':limit+=200;$('#txlist').innerHTML=listHtml();break;
@@ -938,9 +934,9 @@ document.addEventListener('click',e=>{
     case 'del-rule':S.rules=S.rules.filter(r=>r.id!==id);forget([id]);{const n=recategorise();save();render();toast('Rule removed'+(n?' · '+n+' updated':''))}break;
     case 'ren-acc':{const a=acct(id);if(!a)break;
       openSheet(sheetHead('Edit account')+'<label class="fld">Name<input id="ac-name" value="'+esc(a.name)+'" autocomplete="off"></label><label class="fld">Type<select id="ac-kind">'+kindOptions(a.kind)+'</select></label>'+
-        '<p class="hint">The type sets how future statements for this account are read. Card statements show refunds and payments as Cr.</p><p class="err" id="ac-err"></p><button class="btn pri" type="button" data-act="acc-save" data-id="'+esc(a.id)+'">Save</button>');break}
+        '<p class="hint">The type sets how its statements are read.</p><p class="err" id="ac-err"></p><button class="btn pri" type="button" data-act="acc-save" data-id="'+esc(a.id)+'">Save</button><button class="btn ghost danger" type="button" data-act="del-acc" data-id="'+esc(a.id)+'">Delete account</button>');break}
     case 'acc-save':{const a=acct(id),n=$('#ac-name').value.trim();if(!a)break;if(!n){$('#ac-err').textContent='Give the account a name.';break}a.name=n;a.kind=$('#ac-kind').value;save();closeSheet();render();toast('Saved');break}
-    case 'del-acc':{if(!arm('da'+id,b,'Tap again: deletes its transactions'))break;forget([id].concat(S.txns.filter(t=>t.acc===id).map(t=>t.id)));S.accounts=S.accounts.filter(a=>a.id!==id);S.txns=S.txns.filter(t=>t.acc!==id);save();render();toast('Account deleted');break}
+    case 'del-acc':{if(!arm('da'+id,b,'Tap again: deletes its transactions'))break;forget([id].concat(S.txns.filter(t=>t.acc===id).map(t=>t.id)));S.accounts=S.accounts.filter(a=>a.id!==id);S.txns=S.txns.filter(t=>t.acc!==id);save();closeSheet();render();toast('Account deleted');break}
     case 'undo-imp':{const i=S.imports.find(x=>x.id===id);if(!i)break;if(!arm('ui'+id,b,'Tap again to remove '+i.n))break;forget([id].concat(S.txns.filter(t=>t.imp===id).map(t=>t.id)));S.txns=S.txns.filter(t=>t.imp!==id);S.imports=S.imports.filter(x=>x.id!==id);save();render();toast('Import removed');break}
     case 'backup-open':openBackup();break;
     case 'backup-enc':makeBackup(true).catch(err=>toast('Backup failed: '+(err.message||err)));break;
