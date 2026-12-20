@@ -31,7 +31,14 @@ const ex=[{acc:'a',date:'2026-12-01',dir:'out',amt:20,desc:'TEA'}];
 const fr=[{date:'2026-12-01',dir:'out',amt:20,desc:'TEA'},{date:'2026-12-01',dir:'out',amt:20,desc:'TEA'}];
 eq([SB.markDuplicates('a',fr,ex),fr.map(t=>t.dup)],[1,[true,false]],'duplicates');
 const tot=SB.monthTotals([{date:'2026-12-01',dir:'out',amt:300,cat:'Food & dining',merchant:'Swiggy'},{date:'2026-12-02',dir:'in',amt:50,cat:'Food & dining',merchant:'Swiggy'},{date:'2026-12-03',dir:'in',amt:1000,cat:'',merchant:'X'},{date:'2026-12-04',dir:'out',amt:5000,cat:'Transfers'},{date:'2026-12-05',dir:'out',amt:80,cat:''}],'2026-12');
-eq([tot.spent,tot.income,tot.uncat,tot.cats],[330,1000,2,[{cat:'Food & dining',amt:250},{cat:'',amt:80}]],'totals');
+eq([tot.spent,tot.income,tot.unsortedIn,tot.uncat,tot.cats],[330,0,1000,2,[{cat:'Food & dining',amt:250},{cat:'',amt:80}]],'totals: uncategorised money in is not income');
+{const T=SB.monthTotals([{date:'2026-12-01',dir:'in',amt:60000,cat:'Income'},{date:'2026-12-02',dir:'in',amt:1200,cat:''},{date:'2026-12-03',dir:'in',amt:300,cat:'Shopping'},{date:'2026-12-04',dir:'out',amt:2000,cat:'Shopping'},{date:'2026-12-05',dir:'in',amt:5000,cat:'Transfers'},{date:'2026-12-06',dir:'out',amt:100,cat:'Income'}],'2026-12');
+ eq([T.income,T.unsortedIn,T.spent,T.uncat],[60000,1200,1700,1],'only Income counts as income; refunds reduce spend; unsorted money in kept apart');}
+// Restore checks a backup and says what it holds before anything is replaced
+eq(SB.backupSummary({app:'spendbook',exportedAt:'2026-12-01T10:00:00Z',accounts:[{id:'a'}],txns:[{id:'2',date:'2026-11-20',amt:5,dir:'out'},{id:'1',date:'2026-10-02',amt:9,dir:'in'}]}),
+ {ok:true,n:2,accounts:1,from:'2026-10-02',to:'2026-11-20',at:'2026-12-01T10:00:00Z'},'backup summary');
+eq([SB.backupSummary(null).error,SB.backupSummary({app:'other',txns:[],accounts:[]}).error,SB.backupSummary({app:'spendbook',txns:[{id:'1',date:'1/2/26',amt:5,dir:'out'}],accounts:[]}).error,SB.backupSummary({app:'spendbook',txns:[],accounts:[]}).ok],
+ ['not a backup','not a backup','damaged',true],'bad backups are refused');
 eq(SB.parseCSV('a;b\n"x;1";2\n').slice(0,2),[['a','b'],['x;1','2']],'csv delimiter');
 // PDF lines
 const it=(s,x,y,w)=>({s,x,y,w:w||s.length*5,h:9});
