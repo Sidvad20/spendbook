@@ -127,6 +127,10 @@ eq(['ZOMATOCYBS','PhonePe TGSPDCL electricity bill incl fee 66.71','UPI/P2M/ATRI
 eq(['ZOMATOCYBS','UPI/P2M/ATRIA CONVERGENCE T','UPI/P2M/Bharat Connect Util','UPI/P2M/Indian Railways UTS','UPI/P2M/District Movies','UPI/P2M/104691386876/APPLE MED/HDFC BANK/Executio//P2V/'].map(d=>cat(d)),['Food & dining','Bills & utilities','Bills & utilities','Travel','Entertainment','Entertainment'],'december payees sorted');
 {const own={names:['vadlamani siddhartha sagar'],accts:[]},t=d=>{const x={desc:d,dir:'out'};x.merchant=SB.merchantOf(d).name;return SB.categorise(x,[],own).cat};
  eq([t('UPI/P2A/VADLAMANI SIDDHARTH'),t('UPI/P2A/VADLAMANI SID'),t('UPI/P2A/RAVI SIDDH')],['Transfers','',''],'own name cut short by the bank');}
+{const own={names:['vadlamani siddhartha sagar'],accts:[]},t=d=>{const x={desc:d,dir:'out'};x.merchant=SB.merchantOf(d).name;return SB.categorise(x,[],own).cat};
+ eq([t('UPI/P2A/335/SIDDHARTHA SAGAR VAD/UPI/State Bank Of India'),t('NEFT/MB/AXOMB40226206525/Vadlamani Siddhartha Saga/STATE BANK OF INDIA/'),t('UPI/P2A/1/vadlamanisiddhartha- 1/Top-up/Axis Bank Ltd.'),t('UPI/P2A/1/VADLAMANI LAKSHMI KAL/UPI/HDFC BANK LTD'),t('UPI/P2A/1/RAVI KUMAR VAD/UPI/SBI')],
+  ['Transfers','Transfers','Transfers','',''],'own name cut short or glued');
+ eq([t('MBB-RD/9190/VADLAMANI SIDDHARTHA SAGAR'),t('MOB-TD/9190/VADLAMANI SIDDHARTHA SAGAR')],['Investments','Investments'],'deposits opened from the app');}
 eq(SB.categorise({desc:'ZOMATOCYBS',dir:'out',merchant:''},[{match:'zomatocybs',cat:'Groceries'}]).cat,'Groceries','old rule on glued name still applies');
 console.log(fail?fail+' failed':'all unit tests pass');
 process.exitCode=fail?1:0;
