@@ -1,4 +1,4 @@
-const V='spendbook-v14';
+const V='spendbook-v15';
 // Everything the app needs to open and read statements with no signal.
 // The PDF and Excel readers load only on first import, so fetch them up front.
 const SHELL=['./','index.html','logic.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png',
