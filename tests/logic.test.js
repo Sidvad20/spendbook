@@ -132,5 +132,14 @@ eq(['ZOMATOCYBS','UPI/P2M/ATRIA CONVERGENCE T','UPI/P2M/Bharat Connect Util','UP
   ['Transfers','Transfers','Transfers','',''],'own name cut short or glued');
  eq([t('MBB-RD/9190/VADLAMANI SIDDHARTHA SAGAR'),t('MOB-TD/9190/VADLAMANI SIDDHARTHA SAGAR')],['Investments','Investments'],'deposits opened from the app');}
 eq(SB.categorise({desc:'ZOMATOCYBS',dir:'out',merchant:''},[{match:'zomatocybs',cat:'Groceries'}]).cat,'Groceries','old rule on glued name still applies');
+// Payees still unsorted in the Apr–Dec 2026 Axis statement
+eq(['UPI/P2M/456955355469/VENKATARAMANA RESTAU /UPI/Yes Bank Ltd','UPI/P2M/627027765114/BURRITO RESTAURANTS P/Pay To/YesBank_Yespay','UPI/P2M/966271732495/TAAZA TIFFINS /UPI/IDFC FIRST BANK LTD',
+ 'UPI/P2M/940803951036/OM SAI SUPER MARKET /UPI/YES BANK LIMITED YBS','UPI/P2M/514635694539/GUJARAT CO- OPERATIVE /Paymen/YES BANK LIMITED YB','UPI/P2M/648143265223/CONFIRM TICKET ONLINE/UPI/AXIS BANK',
+ 'UPI/P2M/437159265103/Southern Power Distri/Paymen/Yes Bank Ltd','UPI/P2M/223136911875/Google Pl/AXIS BANK/MandateE//P2V/','UPI/P2M/812922580096/DISTRICT MOVIE TICKET/UPIInt/HDFC BANK LTD',
+ 'UPI/P2M/436747731801/IndianClearingCorpora/ Payvia/ICICI Bank','UPI/P2M/436875183619/NEXTBILLION TECHNOLOG/Paid b/YesBank_Yespay','UPI/P2M/969980670306/VISHAL MEGA MART /Paymen/AXIS BANK'].map(d=>cat(d)),
+ ['Food & dining','Food & dining','Food & dining','Groceries','Groceries','Travel','Bills & utilities','Entertainment','Entertainment','Investments','Investments','Shopping'],'cut-short payee names sorted');
+eq([cat('UPI/P2A/701402930926/GOOGLE IN/UTIB/UPI/','in'),cat('UPI/P2M/1/RESTORE CLINIC/UPI'),cat('UPI/P2M/1/ab*/UPI')],['Income','Health',''],'google pay rewards; a cut-short word only matches its start');
+{const own={names:['vadlamani siddhartha sagar'],accts:[]},t=d=>{const x={desc:d,dir:'out'};x.merchant=SB.merchantOf(d).name;return SB.categorise(x,[],own).cat};
+ eq([t('UPI/P2A/617816850249/vadlamanisiddhartha@o/ Top-up/AXIS BANK'),t('UPI/P2A/1/sagarkumar@ybl/x'),t('UPI/P2A/1/siddharthasagar@okhdfc/x')],['Transfers','','Transfers'],'your own UPI handle');}
 console.log(fail?fail+' failed':'all unit tests pass');
 process.exitCode=fail?1:0;

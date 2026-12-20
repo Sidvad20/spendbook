@@ -407,25 +407,26 @@ function tidyName(name) {
 const BUILTIN = [
   ['Fuel', ['indian oil', 'iocl', 'hpcl', 'hindustan petroleum', 'bpcl', 'bharat petroleum', 'jio-bp', 'jio bp', 'jiobp', 'shell', 'nayara', 'petrol', 'petroleum', 'fuel', 'filling station', 'fuels']],
   ['Tolls & FASTag', ['fastag', 'netc', 'toll', 'nhai']],
-  ['Food & dining', ['swiggy', 'zomato', 'dominos', "domino's", 'mcdonald', 'mcdonalds', 'kfc', 'pizza', 'burger', 'restaurant', 'cafe', 'starbucks', 'biryani', 'eatsure', 'chaayos', 'barbeque', 'haldiram', 'bakery', 'sweets']],
-  ['Groceries', ['blinkit', 'zepto', 'bigbasket', 'big basket', 'instamart', 'dmart', 'avenue supermarts', 'ratnadeep', 'more retail', 'reliance fresh', 'reliance smart', 'jiomart', 'supermarket', 'kirana', 'grocery', 'groceries', 'vegetables', 'milk', 'dairy', 'spencer', 'nature s basket', 'metro cash', 'metro wholesale']],
+  ['Food & dining', ['swiggy', 'zomato', 'dominos', "domino's", 'mcdonald', 'mcdonalds', 'kfc', 'pizza', 'burger', 'restaurant', 'cafe', 'starbucks', 'biryani', 'eatsure', 'chaayos', 'barbeque', 'haldiram', 'bakery', 'sweets', 'restau*', 'tiffin*', 'drive inn', 'burrito', 'udupi']],
+  ['Groceries', ['blinkit', 'zepto', 'bigbasket', 'big basket', 'instamart', 'dmart', 'avenue supermarts', 'ratnadeep', 'more retail', 'reliance fresh', 'reliance smart', 'jiomart', 'supermarket', 'kirana', 'grocery', 'groceries', 'vegetables', 'milk', 'dairy', 'spencer', 'nature s basket', 'metro cash', 'metro wholesale', 'super market', 'supermart', 'amul', 'gujarat co']],
   ['Transport', ['uber', 'ola', 'olacabs', 'rapido', 'metro', 'parking', 'namma yatri', 'auto rickshaw', 'blusmart']],
-  ['Travel', ['irctc', 'indian railways', 'makemytrip', 'goibibo', 'indigo', 'air india', 'akasa', 'spicejet', 'vistara', 'redbus', 'cleartrip', 'oyo', 'yatra', 'ixigo', 'airbnb', 'hotel']],
-  ['Shopping', ['amazon', 'amzn', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'croma', 'reliance digital', 'decathlon', 'ikea', 'tata cliq', 'lifestyle', 'westside', 'pantaloons', 'zudio', 'shoppers stop', 'lenskart']],
-  ['Bills & utilities', ['airtel', 'jio', 'vodafone', 'vi', 'bsnl', 'electricity', 'tsspdcl', 'tgspdcl', 'bescom', 'tneb', 'msedcl', 'apspdcl', 'water', 'gas', 'lpg', 'indane', 'bharat gas', 'hp gas', 'act fibernet', 'atria convergence', 'bharat connect', 'bbps', 'broadband', 'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'mobile bill']],
-  ['Entertainment', ['netflix', 'spotify', 'hotstar', 'jiohotstar', 'prime video', 'primevideo', 'bookmyshow', 'pvr', 'inox', 'youtube', 'zee5', 'sonyliv', 'apple music', 'apple media', 'apple med', 'district movies', 'steam', 'playstation']],
+  ['Travel', ['irctc', 'indian railways', 'makemytrip', 'goibibo', 'indigo', 'air india', 'akasa', 'spicejet', 'vistara', 'redbus', 'abhibus', 'confirm ticket', 'confirmtkt', 'paytm travel', 'cleartrip', 'oyo', 'yatra', 'ixigo', 'airbnb', 'hotel']],
+  ['Shopping', ['amazon', 'amzn', 'flipkart', 'myntra', 'ajio', 'meesho', 'nykaa', 'croma', 'reliance digital', 'decathlon', 'ikea', 'tata cliq', 'lifestyle', 'westside', 'pantaloons', 'zudio', 'shoppers stop', 'lenskart', 'vishal mega mart']],
+  ['Bills & utilities', ['airtel', 'jio', 'vodafone', 'vi', 'bsnl', 'electricity', 'tsspdcl', 'tgspdcl', 'power distri*', 'apepdcl', 'apcpdcl', 'bescom', 'tneb', 'msedcl', 'apspdcl', 'water', 'gas', 'lpg', 'indane', 'bharat gas', 'hp gas', 'act fibernet', 'atria convergence', 'bharat connect', 'bbps', 'broadband', 'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'mobile bill']],
+  ['Entertainment', ['netflix', 'spotify', 'hotstar', 'jiohotstar', 'prime video', 'primevideo', 'bookmyshow', 'pvr', 'inox', 'youtube', 'zee5', 'sonyliv', 'apple music', 'apple media', 'apple med', 'district movie*', 'bigtree', 'steam', 'valve', 'playstation', 'google pl*', 'google india digital', 'google ireland']],
   ['Health', ['pharmacy', 'apollo', 'medplus', '1mg', 'tata 1mg', 'pharmeasy', 'hospital', 'clinic', 'diagnostic', 'diagnostics', 'netmeds', 'lab', 'medical', 'dental', 'cult.fit', 'cultfit', 'gym']],
   ['Education', ['school', 'college', 'university', 'tuition', 'udemy', 'coursera', 'byju', 'unacademy', 'books']],
   ['Personal care', ['salon', 'urban company', 'urbanclap', 'spa', 'barber']],
   ['Rent', ['rent', 'nobroker', 'house rent']],
   ['EMI & loans', ['emi', 'loan', 'bajaj fin', 'bajaj finance', 'home loan', 'car loan']],
-  ['Investments', ['zerodha', 'groww', 'mutual fund', 'sip', 'nps', 'ppf', 'indian clearing corp', 'kuvera', 'coin by zerodha', 'upstox', 'angel one', 'smallcase', 'fixed deposit', 'recurring deposit', 'rd instal', 'fd booking']],
+  ['Investments', ['zerodha', 'groww', 'nextbillion', 'indianclearingcorp*', 'mutual fund', 'sip', 'nps', 'ppf', 'indian clearing corp', 'kuvera', 'coin by zerodha', 'upstox', 'angel one', 'smallcase', 'fixed deposit', 'recurring deposit', 'rd instal', 'fd booking']],
   ['Cash', ['atm', 'cash wdl', 'cash withdrawal', 'atw', 'nwd', 'cash wd']],
   ['Fees & charges', ['charges', 'chgs', 'chg', 'gst', 'annual fee', 'penalty', 'late fee', 'sms alert', 'service charge', 'finance charge', 'interest charged', 'markup fee', 'surcharge', 'uidai']]
 ];
 const TRANSFER = /credit ?card|\bcc (payment|bill|pymt)|card (payment|bill)|ccbill|\bcred\b|cred club|payment received|thank you for (your )?payment|bbps payment received|(card|\bcc\b).*autopay|autopay.*(card|\bcc\b)|auto debit.*card|\bto self\b|\bself transfer\b|own account|sweep (in|out)/i;
 const INCOME = /salary|\bsal\b|\binterest\b|int\.? ?pd|int\.? credit|dividend|cashback|refund|reversal|reward/i;
-const rx = w => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])');
+// A word ending in * matches anything that starts with it, because banks cut payee names short: RESTAU, RESTAURAN.
+const rx = w => { const p = /^[^*]{3,}\*$/.test(w); return new RegExp('(^|[^a-z0-9])' + w.replace(/\*$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (p ? '' : '($|[^a-z0-9])')); };
 const BUILT = BUILTIN.map(([cat, ws]) => [cat, ws.map(rx)]);
 /* ---------- you ---------- */
 // The account holder's name and account number, read from the lines above a statement's table.
@@ -459,6 +460,9 @@ function isOwn(t, own) {
   if (!/\bpos\b|\becom\b|\bcard\b/i.test(d))
     for (const a of own.accts || []) if (/^\d{4}$/.test(a) && new RegExp('(^|[^\\dx*])[x*]{2,}\\d*' + a + '(?!\\d)', 'i').test(d)) return true;
   if (!/upi|imps|neft|rtgs|\bift\b|\btrf\b|transfer/i.test(d)) return false;
+  // Your own UPI handle in the description: vadlamanisiddhartha@okaxis, even when the payee shown is the note ("Top-up").
+  const handles = (d.toLowerCase().match(/[a-z][a-z0-9._-]{4,}(?=@)/g) || []).map(h => h.replace(/[^a-z]/g, ''));
+  if (handles.some(h => (own.names || []).some(n => { const nw = n.split(' ').filter(w => w.length >= 3); return nw.some((a, i) => nw.some((b, j) => i !== j && h.startsWith(a + b))); }))) return true;
   const m = String(t.merchant || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(w => w.length > 1);
   if (!m.length || !m.some(w => w.length >= 4)) return false;
   // Two of your names, or your whole name: a payee shown only as "Kumar" or "Asha" is often someone else.
@@ -496,7 +500,7 @@ function categorise(t, rules, own) {
   for (const r of rules || []) if (ruleMatches(r, raw) || ruleMatches(r, s)) return { cat: r.cat, by: 'rule' };
   if (isOwn(t, own)) return { cat: 'Transfers', by: 'own' };
   if (TRANSFER.test(s)) return { cat: 'Transfers', by: 'auto' };
-  if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b/.test(s)) return { cat: 'Income', by: 'auto' };
+  if (t.dir === 'in' && /\binterest\b|int\.? ?pd|salary|\bsal\b|dividend|^ach[- ]cr\b|\/google in\//.test(s)) return { cat: 'Income', by: 'auto' };
   if (/^((mbb|mob|inb)[- ])?(td|rd)\b|term deposit|recurring deposit/.test(s.trim())) return { cat: 'Investments', by: 'auto' };
   for (const [cat, res] of BUILT) if (res.some(re => re.test(s))) return { cat, by: 'auto' };
   if (t.dir === 'in' && INCOME.test(s)) return { cat: 'Income', by: 'auto' };
