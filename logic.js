@@ -578,15 +578,18 @@ function findDuplicates(txns) {
 }
 
 /* ---------- totals ---------- */
-// Spending in a category is money out minus refunds into it. Uncategorised money in is not treated as a refund.
+// Spending in a category is money out minus refunds into it.
+// Uncategorised money in is neither income nor a refund: it is kept apart as unsortedIn until it gets a category,
+// so refunds and friends paying you back do not inflate income.
 function monthTotals(txns, ym) {
   const by = {}, merch = {};
-  let spent = 0, income = 0, invested = 0, uncat = 0;
+  let spent = 0, income = 0, invested = 0, uncat = 0, unsortedIn = 0;
   for (const t of txns) {
     if (t.date.slice(0, 7) !== ym) continue;
     const c = t.cat || '';
     if (!c) uncat++;
-    if (c === 'Income' || (!c && t.dir === 'in')) { if (t.dir === 'in') income += t.amt; continue; }
+    if (!c && t.dir === 'in') { unsortedIn += t.amt; continue; }
+    if (c === 'Income') { if (t.dir === 'in') income += t.amt; continue; }
     if (c === 'Transfers') continue;
     const v = t.dir === 'out' ? t.amt : -t.amt;
     if (c === 'Investments') { invested += v; continue; }
@@ -595,7 +598,7 @@ function monthTotals(txns, ym) {
   }
   const cats = Object.keys(by).map(k => ({ cat: k, amt: r2(by[k]) })).filter(x => Math.abs(x.amt) >= 0.01).sort((a, b) => b.amt - a.amt);
   const top = Object.keys(merch).map(k => ({ name: k, amt: r2(merch[k]) })).sort((a, b) => b.amt - a.amt).slice(0, 5);
-  return { spent: r2(spent), income: r2(income), invested: r2(invested), uncat, cats, top };
+  return { spent: r2(spent), income: r2(income), invested: r2(invested), unsortedIn: r2(unsortedIn), uncat, cats, top };
 }
 
 /* ---------- budgets ---------- */
@@ -843,8 +846,17 @@ function parseCSV(textIn) {
   return rows.map(r => r.map(x => x.trim()));
 }
 
+/* ---------- restore ---------- */
+// Checks a decrypted backup before it replaces anything, and says what it holds so the person can confirm.
+function backupSummary(j) {
+  if (!j || j.app !== 'spendbook' || !Array.isArray(j.txns) || !Array.isArray(j.accounts)) return { ok: false, error: 'not a backup' };
+  if (!j.txns.every(t => t && t.id && /^\d{4}-\d\d-\d\d$/.test(t.date) && typeof t.amt === 'number' && (t.dir === 'in' || t.dir === 'out'))) return { ok: false, error: 'damaged' };
+  const dates = j.txns.map(t => t.date).sort();
+  return { ok: true, n: j.txns.length, accounts: j.accounts.length, from: dates[0] || null, to: dates[dates.length - 1] || null, at: j.exportedAt || null };
+}
+
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
   findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, ownHints, personName, ruleMatches, markDuplicates, findDuplicates, sameDesc, dupKey, monthTotals, parseCSV, ROLES, r2,
-  budgetStatus, budgetNotes, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData };
+  budgetStatus, budgetNotes, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData, backupSummary };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);
