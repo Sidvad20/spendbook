@@ -166,7 +166,25 @@ select{background-position:right 2px center}
 .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 22px}
 .filters input[type=search]{grid-column:1/-1;margin-bottom:4px;padding-left:28px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8299' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") no-repeat 2px center/18px}
 .filters select{font-size:15px;font-weight:550;background-color:transparent;border:0;border-radius:0;min-height:36px;padding:0 22px 0 0;background-position:right 0 center;background-size:16px;text-overflow:ellipsis}
-.summary{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:0;padding-bottom:8px}
+.summary{display:flex;gap:18px;flex-wrap:wrap;align-items:baseline;font-size:14px;color:var(--mute);margin:0;padding-bottom:8px}
+.summary button{background:none;border:0;border-radius:0;min-height:0;padding:0 0 2px;font-size:14px;color:var(--mute);border-bottom:1.5px solid transparent}
+.summary button[aria-pressed=true]{color:var(--pen);border-bottom-color:var(--pen)}
+.summary button[aria-pressed=true] b{color:var(--pen)}
+.summary button.off{opacity:.45}
+/* View line: how the list is grouped, as plain words; the chosen one gets a pen underline like the tabs. */
+.vbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 -10px}
+.vbar .seg{display:flex;gap:16px}
+.vbar .seg button{background:none;border:0;border-radius:0;min-height:36px;padding:0;font-size:15px;font-weight:550;color:var(--mute)}
+.vbar .seg button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--pen);text-decoration-thickness:2px;text-underline-offset:6px}
+.vbar select{font-size:15px;font-weight:550;color:var(--mute);background-color:transparent;border:0;border-radius:0;min-height:36px;padding:0 22px 0 0;background-position:right 0 center;background-size:16px;width:auto;flex:none}
+.vbar select:focus{box-shadow:none}
+.pin{display:flex;align-items:center;justify-content:space-between;gap:10px;font-family:var(--hand);font-size:18px;color:var(--ink2);padding:0 0 6px}
+.pin b{color:var(--pen)}
+.pin button{background:none;border:0;border-radius:0;min-height:36px;min-width:36px;padding:0;color:var(--mute);display:grid;place-items:center}
+.grp .d b{font-size:26px}
+.grp .tx b.none{color:var(--warn)}
+.share{grid-column:1/-1;display:block;height:3px;margin-top:5px}
+.share i{display:block;height:100%;background:var(--bar);opacity:.55}
 .summary b{color:var(--ink);font-weight:700;font-stretch:80%;font-size:19px;font-variant-numeric:tabular-nums}
 #txlist .hint{margin:8px 0 0}
 #txlist .summary+.hint{margin:8px 0 6px}
@@ -321,7 +339,12 @@ const recKey=r=>r.key+'|'+Math.round(r.amt);
 const recurring=()=>SB.detectRecurring(S.txns,latestDate()).filter(r=>!S.hiddenRec.includes(recKey(r)));
 
 /* ---------- ui state ---------- */
-let allCats=false,tab='overview',month=null,F={q:'',cat:'*',acc:'*',month:''},limit=200,armed=null;
+const F0=o=>Object.assign({q:'',cat:'*',acc:'*',month:'',dir:'*',pay:'',payName:''},o);
+let allCats=false,tab='overview',month=null,F=F0(),limit=200,armed=null;
+// How the Spends list is laid out; kept on this phone between visits.
+const VKEY='spendbook.view';
+let V=Object.assign({group:'day',sort:'new',gsort:'big'},(()=>{try{return JSON.parse(localStorage.getItem(VKEY))||{}}catch(e){return {}}})());
+const saveView=()=>{try{localStorage.setItem(VKEY,JSON.stringify(V))}catch(e){}};
 function latestYm(){return latestDate().slice(0,7)||todayYm()}
 let toastT=null;
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -410,9 +433,12 @@ function viewOverview(){
 /* ---------- transactions ---------- */
 function filtered(){
   const q=F.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return S.txns.filter(t=>(F.acc==='*'||t.acc===F.acc)&&(F.cat==='*'||(F.cat==='__none'?!t.cat:t.cat===F.cat))&&(!F.month||t.date.slice(0,7)===F.month)&&
+  const end=latestDate(),per=SB.periodRange(F.month,end),pk=t=>t.mkey||t.merchant||t.desc;
+  const ord={new:(a,b)=>b.date.localeCompare(a.date)||(a.seq||0)-(b.seq||0),old:(a,b)=>a.date.localeCompare(b.date)||(b.seq||0)-(a.seq||0),big:(a,b)=>b.amt-a.amt||b.date.localeCompare(a.date)};
+  return S.txns.filter(t=>(F.acc==='*'||t.acc===F.acc)&&(F.cat==='*'||(F.cat==='__none'?!t.cat:t.cat===F.cat))&&(!per||(t.date>=per[0]&&t.date<=per[1]))&&
+    (F.dir==='*'||t.dir===F.dir)&&(!F.pay||pk(t)===F.pay)&&
     (!q.length||q.every(w=>(t.desc+' '+t.merchant+' '+(t.cat||'uncategorised')+' '+t.amt).toLowerCase().includes(w))))
-    .sort((a,b)=>b.date.localeCompare(a.date)||(a.seq||0)-(b.seq||0));
+    .sort(ord[V.sort]||ord.new);
 }
 function txRow(t){
   return '<button class="tx" type="button" data-act="tx" data-id="'+esc(t.id)+'"><b>'+esc(t.merchant||t.desc)+'</b><span class="amt'+(t.dir==='in'?' in':'')+'">'+signedHtml(t)+'</span>'+
@@ -420,26 +446,57 @@ function txRow(t){
 }
 function listHtml(){
   const L=filtered();
-  if(!L.length)return '<p class="sub plain">Nothing matches.</p>';
+  const pin=F.pay?'<div class="pin"><span>Only <b>'+esc(F.payName||'this payee')+'</b></span><button type="button" data-act="unpin" aria-label="Show every payee">'+svg(G.x)+'</button></div>':'';
+  if(!L.length)return pin+'<p class="sub plain">Nothing matches.</p>';
   const keep=t=>t.cat!=='Transfers'||F.cat==='Transfers',out=L.filter(t=>t.dir==='out'&&keep(t)).reduce((s,t)=>s+t.amt,0),inn=L.filter(t=>t.dir==='in'&&keep(t)).reduce((s,t)=>s+t.amt,0);
-  let h='<div class="summary"'+(F.cat!=='Transfers'?' title="Totals leave out transfers between your accounts"':'')+'><span><b>'+L.length+'</b> transaction'+(L.length===1?'':'s')+'</span><span>Out <b>'+inr(out)+'</b></span><span>In <b>'+inr(inn)+'</b></span></div><div class="colh" aria-hidden="true"><span>Date</span><span>Particulars</span><span>Amount</span></div>';
+  // Out and In double as a switch: tap one to see only that money, tap again for both.
+  const dirB=(d,l,v)=>'<button type="button" data-act="dir" data-dir="'+d+'" aria-pressed="'+(F.dir===d)+'"'+(F.dir!=='*'&&F.dir!==d?' class="off"':'')+'>'+l+' <b>'+inr(v)+'</b></button>';
+  let h=pin+'<div class="summary"'+(F.cat!=='Transfers'?' title="Totals leave out transfers between your accounts"':'')+'><span><b>'+L.length+'</b> transaction'+(L.length===1?'':'s')+'</span>'+dirB('out','Out',out)+dirB('in','In',inn)+'</div>';
+  if(V.group!=='day')return h+groupHtml(L);
+  h+='<div class="colh" aria-hidden="true"><span>Date</span><span>Particulars</span><span>Amount</span></div>';
   let day='',buf='',dayOut=0;
   const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   // Each day is one entry in the register: the date in the gutter, the day's spend under it, its rows to the right.
-  const flush=()=>{if(buf)h+='<div class="dayg"><div class="d" title="'+fmtDate(day)+'"><b>'+(+day.slice(8,10))+'</b><small>'+DOW[new Date(day+'T12:00').getDay()]+(day.slice(0,7)!==latestYm()?' '+MON[+day.slice(5,7)-1]:'')+'</small>'+(dayOut?'<em>−'+inr(dayOut)+'</em>':'')+'</div><div class="rows">'+buf+'</div></div>'};
+  const yr=todayYm().slice(0,4),flush=()=>{if(buf)h+='<div class="dayg"><div class="d" title="'+fmtDate(day)+'"><b>'+(+day.slice(8,10))+'</b><small>'+DOW[new Date(day+'T12:00').getDay()]+(day.slice(0,7)!==latestYm()?' '+MON[+day.slice(5,7)-1]:'')+'</small>'+(day.slice(0,4)!==yr&&day.slice(0,7)!==latestYm()?'<small>'+day.slice(0,4)+'</small>':'')+(dayOut&&V.sort!=='big'?'<em>−'+inr(dayOut)+'</em>':'')+'</div><div class="rows">'+buf+'</div></div>'};
   for(const t of L.slice(0,limit)){if(t.date!==day){flush();day=t.date;buf='';dayOut=0}buf+=txRow(t);if(t.dir==='out'&&keep(t))dayOut+=t.amt}
   flush();
   if(L.length>limit)h+='<button class="btn wide" type="button" data-act="more-tx" style="margin-top:12px">Show more</button>';
   return h;
 }
+// Payees or categories as ledger lines: times in the gutter, name and share, then the net amount.
+function groupHtml(L){
+  const by=V.group==='cat'?'cat':'payee',Gs=SB.groupTxns(L,by,V.gsort),amt=g=>F.dir==='in'?g.inn:F.dir==='out'?-g.out:SB.r2(g.inn-g.out);
+  // Share is of money out for spends and of money in for income, so a salary doesn't dwarf everything.
+  const totOut=Gs.reduce((x,g)=>x+Math.max(0,-amt(g)),0)||1,totIn=Gs.reduce((x,g)=>x+Math.max(0,amt(g)),0)||1;
+  let h='<div class="colh" aria-hidden="true"><span>Times</span><span>'+(by==='cat'?'Category':'Payee')+'</span><span>Amount</span></div>';
+  for(const g of Gs.slice(0,limit)){const a=amt(g),pc=Math.round(Math.abs(a)/(a>0?totIn:totOut)*100);
+    h+='<div class="dayg grp"><div class="d"><b>'+g.n+'</b><small>'+(g.n===1?'time':'times')+'</small></div><div class="rows"><button class="tx" type="button" data-act="grp" data-by="'+by+'" data-key="'+esc(g.key)+'" data-name="'+esc(g.name)+'">'+
+      '<b'+(by==='cat'&&!g.key?' class="none"':'')+'>'+esc(g.name)+'</b><span class="amt'+(a>0?' in':'')+'">'+money(a,a>0?'+':'')+'</span>'+
+      '<span class="chip">'+(pc?pc+'% · ':'')+'last '+fmtDay(g.last)+(g.last.slice(0,4)!==todayYm().slice(0,4)?' '+g.last.slice(0,4):'')+'</span><span class="share" aria-hidden="true"><i style="width:'+Math.max(1,pc)+'%"></i></span></button></div></div>'}
+  if(Gs.length>limit)h+='<button class="btn wide" type="button" data-act="more-tx" style="margin-top:12px">Show more</button>';
+  return h;
+}
+function periodOptions(){
+  const months=[...new Set(S.txns.map(t=>t.date.slice(0,7)))].sort().reverse(),years=[...new Set(months.map(m=>m.slice(0,4)))];
+  const o=(v,l)=>'<option value="'+v+'"'+(F.month===v?' selected':'')+'>'+l+'</option>';
+  return o('','Any time')+o('d30','30 days')+o('m3','3 months')+
+    (years.length>1?'<optgroup label="Year">'+years.map(y=>o('y'+y,y)).join('')+'</optgroup>':'')+
+    '<optgroup label="Month">'+months.map(m=>o(m,fmtMonth(m))).join('')+'</optgroup>';
+}
+function viewBar(){
+  const gb=(k,l)=>'<button type="button" data-act="group" data-g="'+k+'" aria-pressed="'+(V.group===k)+'">'+l+'</button>';
+  const so=V.group==='day'?[['new','Newest first'],['old','Oldest first'],['big','Biggest first']]:[['big','Biggest first'],['often','Most often'],['new','Most recent'],['az','A to Z']];
+  const cur=V.group==='day'?V.sort:V.gsort;
+  return '<div class="vbar"><div class="seg" role="group" aria-label="Group by">'+gb('day','By day')+gb('payee','Payee')+gb('cat','Category')+'</div>'+
+    '<select id="f-sort" aria-label="Sort">'+so.map(([k,l])=>'<option value="'+k+'"'+(cur===k?' selected':'')+'>'+l+'</option>').join('')+'</select></div>';
+}
 function viewTxns(){
   if(!S.txns.length)return emptyHtml();
-  const months=[...new Set(S.txns.map(t=>t.date.slice(0,7)))].sort().reverse();
   return '<div class="stack" style="gap:22px"><div class="filters"><input id="f-q" type="search" placeholder="Search" value="'+esc(F.q)+'" autocomplete="off">'+
     '<select id="f-cat" aria-label="Category"><option value="*">Category</option><option value="__none"'+(F.cat==='__none'?' selected':'')+'>Uncategorised</option>'+SB.CATS.map(c=>'<option'+(F.cat===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'+
-    '<select id="f-month" aria-label="Month"><option value="">Month</option>'+months.map(m=>'<option value="'+m+'"'+(F.month===m?' selected':'')+'>'+fmtMonth(m)+'</option>').join('')+'</select>'+
+    '<select id="f-month" aria-label="Period">'+periodOptions()+'</select>'+
     (S.accounts.length>1?'<select id="f-acc" aria-label="Account"><option value="*">Account</option>'+S.accounts.map(a=>'<option value="'+esc(a.id)+'"'+(F.acc===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select>':'')+
-    '</div><div id="txlist">'+listHtml()+'</div></div>';
+    '</div>'+viewBar()+'<div id="txlist">'+listHtml()+'</div></div>';
 }
 function openTx(id){
   const t=S.txns.find(x=>x.id===id);if(!t)return;
@@ -948,8 +1005,13 @@ document.addEventListener('click',e=>{
     case 'm-prev':month=addMonth(month,-1);allCats=false;render();break;
     case 'm-next':month=addMonth(month,1);allCats=false;render();break;
     case 'cats-all':allCats=true;render();break;
-    case 'see-uncat':F={q:'',cat:'__none',acc:'*',month};tab='txns';render();scrollTo(0,0);break;
-    case 'see-cat':F={q:'',cat:b.dataset.cat,acc:'*',month};tab='txns';render();scrollTo(0,0);break;
+    case 'see-uncat':F=F0({cat:'__none',month});V.group='day';tab='txns';render();scrollTo(0,0);break;
+    case 'see-cat':F=F0({cat:b.dataset.cat,month});V.group='day';tab='txns';render();scrollTo(0,0);break;
+    case 'group':V.group=b.dataset.g;limit=200;saveView();render();break;
+    case 'dir':F.dir=F.dir===b.dataset.dir?'*':b.dataset.dir;limit=200;$('#txlist').innerHTML=listHtml();break;
+    case 'unpin':F.pay='';F.payName='';limit=200;$('#txlist').innerHTML=listHtml();break;
+    // Tapping a payee or category opens its rows, day by day.
+    case 'grp':if(b.dataset.by==='cat')F.cat=b.dataset.key||'__none';else{F.pay=b.dataset.key;F.payName=b.dataset.name}V.group='day';limit=200;saveView();render();scrollTo(0,0);break;
     case 'more-tx':limit+=200;$('#txlist').innerHTML=listHtml();break;
     case 'tx':openTx(id);break;
     case 'rule-yes':{const n=addRule(b.dataset.key,b.dataset.cat);closeSheet();render();toast('Rule added'+(n?' · '+n+' updated':''));break}
@@ -1004,6 +1066,7 @@ document.addEventListener('change',e=>{
   if(id==='f-cat'){F.cat=e.target.value;limit=200;render()}
   else if(id==='f-month'){F.month=e.target.value;limit=200;render()}
   else if(id==='f-acc'){F.acc=e.target.value;limit=200;render()}
+  else if(id==='f-sort'){if(V.group==='day')V.sort=e.target.value;else V.gsort=e.target.value;limit=200;saveView();$('#txlist').innerHTML=listHtml()}
   else if(id==='restore'){const f=e.target.files&&e.target.files[0];e.target.value='';if(f)f.text().then(restore)}
   else if(e.target.dataset.budget!=null){const k=e.target.dataset.budget,v=Math.round(+String(e.target.value).replace(/[^\d.]/g,''));if(v>0)S.budgets[k]=v;else delete S.budgets[k];save();render()}
 });
