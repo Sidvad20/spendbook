@@ -846,6 +846,34 @@ function parseCSV(textIn) {
   return rows.map(r => r.map(x => x.trim()));
 }
 
+/* ---------- views ---------- */
+// A period on the Spends list: '' any time, 'd30' last 30 days, 'm3' last three months, 'y2026' a year, '2026-12' a month.
+// Relative periods count back from `end`, the newest date in the data, so an old statement still shows something.
+function periodRange(p, end) {
+  if (!p) return null;
+  if (/^\d{4}-\d\d$/.test(p)) return [p + '-01', p + '-31'];
+  if (/^y\d{4}$/.test(p)) return [p.slice(1) + '-01-01', p.slice(1) + '-12-31'];
+  if (!end) return null;
+  if (p === 'm3') return [addMonth(end.slice(0, 7), -2) + '-01', end];
+  if (p === 'd30') { const d = new Date(end + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 29); return [d.toISOString().slice(0, 10), end]; }
+  return null;
+}
+function inPeriod(date, p, end) { const r = periodRange(p, end); return !r || (date >= r[0] && date <= r[1]); }
+// Rolls rows up by payee or category: how many, money out and in, and the last date seen.
+function groupTxns(L, by, sort) {
+  const m = new Map();
+  for (const t of L) {
+    const key = by === 'cat' ? (t.cat || '') : (t.mkey || t.merchant || t.desc);
+    let g = m.get(key);
+    if (!g) m.set(key, g = { key, name: by === 'cat' ? (t.cat || 'Uncategorised') : (t.merchant || t.desc), n: 0, out: 0, inn: 0, last: '' });
+    g.n++; if (t.dir === 'in') g.inn = r2(g.inn + t.amt); else g.out = r2(g.out + t.amt);
+    if (t.date > g.last) g.last = t.date;
+  }
+  const G = [...m.values()], big = g => Math.max(g.out, g.inn);
+  const by2 = { big: (a, b) => big(b) - big(a), often: (a, b) => b.n - a.n || big(b) - big(a), new: (a, b) => b.last.localeCompare(a.last), az: (a, b) => a.name.localeCompare(b.name) };
+  return G.sort(by2[sort] || by2.big);
+}
+
 /* ---------- restore ---------- */
 // Checks a decrypted backup before it replaces anything, and says what it holds so the person can confirm.
 function backupSummary(j) {
@@ -857,6 +885,6 @@ function backupSummary(j) {
 
 const SB = { CATS, NOT_SPEND, parseDate, parseAmount, roleOf, mapHeader, headerScore, findHeader, sigOf, rowsToTxns, groupLines,
   findLineHeader, pdfTable, pdfLooseLines, checkBalance, merchantOf, categorise, findOwner, isOwn, ownHints, personName, ruleMatches, markDuplicates, findDuplicates, sameDesc, dupKey, monthTotals, parseCSV, ROLES, r2,
-  budgetStatus, budgetNotes, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData, backupSummary };
+  budgetStatus, budgetNotes, suggestBudgets, detectRecurring, insights, addMonth, encryptBackup, decryptBackup, mergeData, backupSummary, periodRange, inPeriod, groupTxns };
 if (typeof module === 'object' && module.exports) module.exports = SB; else root.SB = SB;
 })(typeof window !== 'undefined' ? window : globalThis);
